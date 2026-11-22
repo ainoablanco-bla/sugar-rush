@@ -7,9 +7,22 @@ coverage/
 .env
 .env.*
 !.env.example
+.aws/
+.ssh/
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Archivos temporales del sistema y de las pruebas locales.
 .DS_Store
 Thumbs.db
 *.log
 .tmp/
+tmp/
+temp/
+*.tmp
+*.temp
+*.swp
+*.swo
+*~

@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#fff5e5">
     <meta name="description" content="Tiny Racers: un pequeño juego de karts en un mundo de caramelos. Proyecto DevChallenge3.">
-    <title>Tiny Racers · DevChallenge3</title>
+    <title>Sugar Rush · DevChallenge3</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="css/styles.css">
     <script src="js/track.js" defer></script>
+    <script src="js/race.js" defer></script>
     <script src="js/game.js" defer></script>
   </head>
   <body>
@@ -16,59 +17,96 @@
       <header class="page-header">
         <a class="brand" href="./" aria-label="Tiny Racers, inicio">
           <span class="pixel-flag" aria-hidden="true"></span>
-          tiny racers<span class="brand-dot">.</span>
+          Sugar rush<span class="brand-dot">.</span>
         </a>
-        <span class="project-label">DEVCHALLENGE3 <span>/</span> FASE 01</span>
+        <span class="project-label">DEVCHALLENGE3 <span>/</span> FASE 02</span>
       </header>
 
       <main>
         <div class="intro">
-          <p class="eyebrow">KARTS PEQUEÑOS. AVENTURAS DULCES.</p>
-          <p class="intro-note">Tu primera vuelta empieza aquí.</p>
+          <p class="eyebrow">KARTS PETITS. AVENTURES DOLÇES.</p>
+          <p class="intro-note">La teva primera volta comença aquí.</p>
         </div>
 
         <section class="arcade" aria-label="Juego Tiny Racers">
           <div class="arcade-bar">
-            <span><span class="status-dot" aria-hidden="true"></span> VALLE DE VAINILLA</span>
+            <span><span class="status-dot" aria-hidden="true"></span> <span id="track-name">VALL DE VAINILLA</span></span>
             <span class="local-label">1 JUGADOR · LOCAL</span>
           </div>
 
+          <div class="race-bar" aria-label="Progreso de carrera" aria-live="polite" aria-atomic="true">
+            <span id="round-counter">RONDA 1 / 3 · SUAU</span>
+            <span id="lap-counter">VOLTES 0 / 3</span>
+            <span id="checkpoint-counter">CONTROLS 0 / 3</span>
+            <span id="score-counter">PUNTS 0</span>
+          </div>
+
           <div class="game-stage">
-            <canvas id="game" width="480" height="300" tabindex="0" aria-label="Circuito visto desde arriba. Usa W o flecha arriba para acelerar, S o abajo para frenar y retroceder, A y D o izquierda y derecha para girar." aria-describedby="controls">
-              Tu navegador necesita ser compatible con Canvas 2D para jugar a Tiny Racers.
+            <canvas id="game" width="720" height="450" tabindex="0" aria-label="Circuito visto desde arriba. Usa W o flecha arriba para acelerar, S o abajo para frenar y retroceder, A y D o izquierda y derecha para girar." aria-describedby="controls">
+              Tu navegador necesita ser compatible con Canvas 2D para jugar a Sugar Rush.
             </canvas>
 
             <div id="start-screen" class="start-screen">
               <div class="start-card">
-                <span class="edition">★ EL SABOR DE LA VELOCIDAD ★</span>
-                <h1><span>TINY</span><span>RACERS</span></h1>
-                <p>Una pista de galleta. Un kart. ¡Y tú!</p>
+                <span class="edition">★ EL GUST DE LA VELOCITAT ★</span>
+                <h1><span>SUGAR</span><span>RUSH</span></h1>
+                <p>3 rondes. 3 circuits. ¡Esquiva els dolços!</p>
                 <button id="play-button" type="button">JUGAR <span aria-hidden="true">▶</span></button>
-                <span class="start-hint">WASD O FLECHAS PARA CONDUCIR</span>
+                <span class="start-hint">WASD O FLETXES PER CONDUIR</span>
+              </div>
+            </div>
+            <div id="countdown-screen" class="start-screen countdown-screen" hidden>
+              <div class="start-card countdown-card" role="status" aria-live="polite" aria-atomic="true">
+                <span id="countdown-round" class="edition"></span>
+                <h2 id="countdown-track"></h2>
+                <strong id="countdown-number">3</strong>
+              </div>
+            </div>
+            <div id="finish-screen" class="start-screen results-screen" hidden>
+              <div class="start-card finish-card">
+                <span class="edition">★ UNA VICTORIA MOLT DOLÇA ★</span>
+                <h2 id="finish-title">¡META!</h2>
+                <p id="finish-summary">Has completat las 3 voltes vàlides.</p>
+                <table class="results-table">
+                  <caption>Resultats acumulats</caption>
+                  <thead><tr><th scope="col">Circuit</th><th scope="col">Punts</th></tr></thead>
+                  <tbody>
+                    <tr id="result-row-0" hidden><th id="result-track-0" scope="row"></th><td id="result-points-0"></td></tr>
+                    <tr id="result-row-1" hidden><th id="result-track-1" scope="row"></th><td id="result-points-1"></td></tr>
+                    <tr id="result-row-2" hidden><th id="result-track-2" scope="row"></th><td id="result-points-2"></td></tr>
+                  </tbody>
+                </table>
+                <table id="standings" class="results-table" hidden>
+                  <caption>Classificació final · 1 jugador</caption>
+                  <thead><tr><th scope="col">Pos.</th><th scope="col">Pilot</th><th scope="col">Total</th></tr></thead>
+                  <tbody><tr><td>1</td><th scope="row">Kart de maduixa</th><td id="final-score"></td></tr></tbody>
+                </table>
+                <button id="replay-button" type="button">TORNAR A JUGAR</button>
+                <span id="finish-hint" class="start-hint">TRES CIRCUITS DIFERENTS</span>
               </div>
             </div>
           </div>
 
           <div class="arcade-footer">
-            <span><span class="mini-kart" aria-hidden="true">▪</span> TU KART DE FRESA</span>
-            <span id="game-status" role="status">Todo listo para salir</span>
+            <span><span class="mini-kart" aria-hidden="true">▪</span> EL TEU KART DE MADUIXA</span>
+            <span id="game-status" role="status">Tot preparat per sortir</span>
           </div>
         </section>
 
         <div id="controls" class="instructions">
           <section class="instruction">
             <span class="instruction-number">01</span>
-            <div><h2>Al volante</h2><p><kbd>W</kbd> / <kbd>↑</kbd> acelera · <kbd>S</kbd> / <kbd>↓</kbd> frena y retrocede<br><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd> giran el kart</p></div>
+            <div><h2>Al volant</h2><p><kbd>W</kbd> / <kbd>↑</kbd> accelera · <kbd>S</kbd> / <kbd>↓</kbd> frena i retrocedeixx<br><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd> giran el kart</p></div>
           </section>
           <section class="instruction">
             <span class="instruction-number">02</span>
-            <div><h2>Sigue la galleta</h2><p>El glaseado es bonito, pero te frena.<br>Quédate en la pista y encuentra tu ritmo.</p></div>
+            <div><h2>Tres voltes de galleta</h2><p>Segueix les fletxes: controls 1 → 2 → 3 → META.<br>Només cuentan les voltes en ordre. Els marges et detenen.</p></div>
           </section>
         </div>
-        <noscript><p class="no-script">Activa JavaScript en tu navegador para poder jugar.</p></noscript>
+        <noscript><p class="no-script">Activa JavaScript en el teu navegador per poder jugar.</p></noscript>
       </main>
 
-      <footer class="page-footer"><span>HECHO CON PÍXELES Y UN POCO DE AZÚCAR</span><span>PROTOTIPO 0.1</span></footer>
+      <footer class="page-footer"><span>FET AMB PÍXELS I UNA MICA DE SUCRE</span><span>PROTOTIP 0.2</span></footer>
     </div>
   </body>
 </html>
