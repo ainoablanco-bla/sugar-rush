@@ -2,10 +2,12 @@
   "name": "tiny-racers",
   "version": "0.3.0",
   "private": true,
-  "description": "Karts de dulces con salas WebSocket para la red local",
+  "description": "Curses de karts 3D amb pilots dolços i sales WebSocket per a quatre persones",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/phase2.cjs && node tests/multiplayer.cjs"
+    "test": "node tests/phase2.cjs && node tests/multiplayer.cjs",
+    "test:browser": "node tests/browser.cjs",
+    "test:browser:full": "node tests/browser.cjs --full-race"
   },
   "engines": {
     "node": ">=22"

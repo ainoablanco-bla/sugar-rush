@@ -1,40 +1,73 @@
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const vm = require("node:vm");
-const path = require("node:path");
-const tracks = require("../js/track.js");
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const path=require("node:path");
+const C=require("../js/catalog.js"),T=require("../js/track.js"),R=require("../js/race.js"),P=require("../js/physics.js");
 
-const seeds = [101, 202, 303];
-const generated = seeds.map((seed) => tracks.createRandomTrack(seed));
-assert.equal(new Set(generated.map((track) => JSON.stringify(track.points))).size, 3);
-for (const track of generated) {
-  assert(track.canPlaceKart(track.start.x, track.start.y, 10));
-  assert.equal(track.obstacles.length, 6);
-  assert(track.obstacles.every((obstacle) => track.isRoad(obstacle.x, obstacle.y)));
-}
-console.log("OK: tres circuitos aleatorios distintos y salidas válidas");
-
-const sandbox = { window: {} };
-vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/race.js"), "utf8"), sandbox);
-for (const track of generated) {
-  const race = sandbox.window.TinyRacersRace.create(track);
-  let from = track.pointAt(-28);
-  for (let distance = -25; distance < track.length + 20; distance += 3) {
-    const to = track.pointAt(distance); race.update(from, to); from = to;
+test("quatre personatges i quatre cotxes són seleccions independents",()=>{
+  assert.equal(new Set(C.characters.map((c)=>c.id)).size,4);assert.equal(new Set(C.cars.map((c)=>c.id)).size,4);
+  const t=T.createTrack();
+  for(const character of C.characters)for(const car of C.cars){const r=P.createRunner(t,{characterId:character.id,carId:car.id});assert.equal(r.characterId,character.id);assert.equal(r.carId,car.id);}
+});
+test("tres ambients, variants deterministes, sense encreuaments i amb passos transitables",()=>{
+  const geometries=[];
+  for(const e of C.environments){
+    for(let i=1;i<=30;i++){const t=T.createTrack(e.id,i*7919);assert.equal(t.validation.valid,true);assert(t.obstacles.every((o)=>Number.isFinite(o.radius)));}
+    const a=T.createTrack(e.id,73),b=T.createTrack(e.id,73),c=T.createTrack(e.id,74);
+    assert.deepEqual(a.points,b.points);assert.deepEqual(a.obstacles,b.obstacles);assert.notDeepEqual(a.points,c.points);geometries.push(JSON.stringify(a.points));
   }
-  assert.equal(race.laps, 1);
-  assert.equal(race.finished, true);
+  assert.equal(new Set(geometries).size,3);
+});
+test("quatre sortides separades, orientades i lliures d'obstacles",()=>{
+  for(const e of C.environments){
+    const t=T.createTrack(e.id,17);
+    assert(Math.abs(t.grid[0].x-t.grid[2].x)>40,"Les files deixen marge per al bastó, el model més llarg.");
+    for(let i=0;i<4;i++){const p=t.grid[i];assert(t.canPlaceKart(p.x,p.y));assert(!t.solidBetween(p,p,15));assert(!t.chocolateBetween(p,p,15));assert(Math.cos(p.angle)>.95);for(let j=i+1;j<4;j++)assert(Math.hypot(p.x-t.grid[j].x,p.y-t.grid[j].y)>28);}
+  }
+});
+function driveLine(track,race,from,to,elapsed=1){
+  const count=Math.ceil(Math.hypot(to.x-from.x,to.y-from.y)/2);
+  let p=from;for(let i=1;i<=count;i++){const q={x:from.x+(to.x-from.x)*i/count,y:from.y+(to.y-from.y)*i/count};race.update(p,q,elapsed);p=q;}
 }
-console.log("OK: una vuelta válida termina un circuito");
-
-const createGame = require("./game-harness.cjs");
-const game = createGame();
-game.click("play-button");
-game.click("car-confirm");
-game.step(1);
-assert.equal(game.elements["start-screen"].hidden, true);
-assert.match(game.elements["round-counter"].textContent, /Vuelta 1\/3/);
-game.step(220);
-assert.equal(game.elements["mode-label"].textContent, "1 JUGADOR · 3 BOTS");
-console.log("OK: solitario inicia tres bots identificados");
+test("tres voltes al mateix traçat, sense comptar la primera sortida, atalls ni meta en sentit contrari",()=>{
+  const t=T.createTrack("galetes",41),race=R.create(t);
+  driveLine(t,race,t.pointAt(-10),t.pointAt(10));assert.equal(race.laps,0);
+  for(let lap=1;lap<=3;lap++){let previous=t.pointAt(1);for(let d=3;d<t.length+3;d+=2){const next=t.pointAt(d);race.update(previous,next,lap*30);previous=next;}assert.equal(race.laps,lap);assert.equal(race.finished,lap===3);}
+  const cut=R.create(t);for(let i=0;i<10;i++)driveLine(t,cut,t.pointAt(-10),t.pointAt(10));assert.equal(cut.laps,0);
+  const backwards=R.create(t);let previous=t.pointAt(-1);for(let d=-3;d>-t.length*3-3;d-=2){const q=t.pointAt(d);backwards.update(previous,q);previous=q;}assert.equal(backwards.laps,0);
+  const stationary=R.create(t);stationary.update(t.passPoints[0],t.passPoints[0]);assert.equal(stationary.nextPass,0);
+});
+test("xocolata, col·lisions i separació fan servir la mateixa física",()=>{
+  const t=T.createTrack("galetes",73),o=t.obstacles.find((x)=>x.type==="galeta"),runner=P.createRunner(t);
+  runner.pose={x:o.x-o.radius-10.05,y:o.y,angle:0,speed:40};
+  P.move(t,runner,{throttle:1,steer:0},.025,1);assert.equal(runner.blocked,true);
+  const old=runner.pose.x;for(let i=0;i<10;i++)P.move(t,runner,{throttle:-1,steer:0},.025,1);assert(runner.pose.x<old);
+  const chocolate=t.obstacles.find((x)=>x.type==="xocolata");runner.pose={x:chocolate.x,y:chocolate.y,angle:0,speed:145};P.move(t,runner,{throttle:1,steer:0},.025,1);assert(runner.pose.speed<=P.settings.chocolateSpeed);
+  const free=t.pointAt(200);runner.pose={...free,speed:48};for(let i=0;i<10;i++)P.move(t,runner,{throttle:1,steer:0},.025,1);assert(runner.pose.speed>48);
+});
+test("els bots completen tres voltes amb física real en variants dels tres ambients",()=>{
+  for(const e of C.environments)for(const seed of [1,73,158380]){
+    const t=T.createTrack(e.id,seed),bots=[1,2,3,4].map((number)=>P.createRunner(t,{number,bot:true}));
+    for(let i=1;i<=7200&&!bots.every((r)=>r.race.finished);i++)P.step(t,bots,.025,i*.025);
+    assert(bots.every((r)=>r.race.finished),e.id+" "+seed+" "+JSON.stringify(bots.map((r)=>[r.race.laps,r.race.nextPass,r.pose])));
+    assert(bots.every((r)=>r.recoveries===0),"Cap recuperació per saltar-se el recorregut.");
+    assert(bots.every((r)=>r.race.finishTime>60));
+  }
+});
+test("la recuperació torna a un punt segur sense guanyar progrés",()=>{
+  const t=T.createTrack(),r=P.createRunner(t);r.safe={...t.grid[0]};r.pose={...r.pose,x:-100,y:-100,speed:0};r.stuck=2.49;
+  P.move(t,r,{throttle:1,steer:0},.025,10);
+  assert.equal(r.recoveries,1);assert.equal(r.race.laps,0);assert.equal(r.race.nextPass,0);assert.equal(r.pose.x,r.safe.x);
+});
+test("la classificació prioritza arribada, voltes validades i punts interns",()=>{
+  const t=T.createTrack(),r=[1,2,3,4].map((number)=>P.createRunner(t,{id:String(number),number}));
+  r[0].race.laps=1;r[0].race.nextPass=40;r[1].race.laps=2;r[2].race.finished=true;r[2].race.laps=3;r[2].race.finishTime=98;r[3].race.finished=true;r[3].race.laps=3;r[3].race.finishTime=95;
+  assert.deepEqual(R.standings(r).map((v)=>v.id),["4","3","2","1"]);
+});
+test("la interfície està marcada en català i no conserva els textos antics visibles",()=>{
+  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");assert.match(html,/<html lang="ca">/);
+  const ui=["index.html","js/game.js","js/lobby.js","js/network.js","js/catalog.js"].map((p)=>fs.readFileSync(path.join(__dirname,"..",p),"utf8")).join("\n");
+  for(const old of ["JUGADOR","Volver","Tiempo","SIGUIENTE","CONFIRMAR COCHE","Selecciona","Has completado","Ganador","SENSE SALA","Resultats acumulats"])assert(!ui.includes(old),old);
+  assert.match(html,/Juga en solitari/);assert.match(html,/Juga en grup/);assert.match(html,/Estic a punt/);
+});

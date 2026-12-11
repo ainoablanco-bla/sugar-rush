@@ -1,108 +1,32 @@
 "use strict";
-
-// Transporte WebSocket. La física y el dibujo siguen en game.js.
-window.TinyRacersNetwork = (() => {
-  let socket = null;
-  let room = null;
-  let playerId = null;
-  let clockOffset = 0;
-  let pingTimer = null;
-  let lastPositionAt = 0;
-  let lastPongAt = 0;
-  const handlers = { state: [], notice: [], disconnect: [], connection: [], correction: [] };
-  const emit = (event, value) => handlers[event].forEach((callback) => callback(value));
-
-  function send(message) {
-    if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 65536) socket.send(JSON.stringify(message));
+window.TinyRacersNetwork=(()=>{
+  let socket=null,playerId=null,room=null,offset=0,timer=null,lastReply=0;
+  const handlers={state:[],notice:[],disconnect:[],connection:[]};
+  const emit=(event,value)=>handlers[event].forEach((fn)=>fn(value));
+  const send=(message)=>{if(socket?.readyState===WebSocket.OPEN&&socket.bufferedAmount<65536)socket.send(JSON.stringify(message));};
+  function leave(){
+    const previous=socket;socket=null;clearInterval(timer);playerId=null;room=null;previous?.close();emit("connection",false);
   }
-  function disconnect(message = "Has sortit de la sala.") {
-    clearInterval(pingTimer);
-    const previous = socket;
-    socket = null;
-    const wasInRoom = Boolean(room);
-    room = null;
-    playerId = null;
-    previous?.close();
-    emit("connection", false);
-    if (wasInRoom) emit("disconnect", message);
+  function connect(type,name,code=""){
+    if(location.protocol==="file:"){emit("notice","Obre el joc des del servidor: http://localhost:3000.");return;}
+    leave();emit("connection",true);
+    const connection=new WebSocket(`${location.protocol==="https:"?"wss:":"ws:"}//${location.host}/ws`);socket=connection;
+    connection.addEventListener("open",()=>{
+      if(socket!==connection)return;
+      send({type,name,code});lastReply=Date.now();send({type:"ping",sentAt:Date.now()});
+      timer=setInterval(()=>{if(Date.now()-lastReply>15000){leave();emit("disconnect","El servidor no respon. Torna a entrar a la sala.");return;}send({type:"ping",sentAt:Date.now()});},3000);
+    });
+    connection.addEventListener("message",(event)=>{
+      if(socket!==connection)return;let m;try{m=JSON.parse(event.data);}catch{return;}
+      lastReply=Date.now();
+      if(m.type==="joined")playerId=m.playerId;
+      if(m.type==="pong")offset=m.serverTime-(Date.now()+m.sentAt)/2;
+      if(m.type==="state"){room=m.room;emit("connection",false);emit("state",room);}
+      if(m.type==="notice"||m.type==="error"){emit("notice",m.message);emit("connection",false);if(m.type==="error"&&!room)connection.close();}
+    });
+    connection.addEventListener("error",()=>{if(socket===connection)emit("notice","No es pot connectar. Comprova l'adreça i que el servidor estigui en marxa.");});
+    connection.addEventListener("close",()=>{if(socket!==connection)return;const inside=Boolean(room);leave();if(inside)emit("disconnect","S'ha perdut la connexió. Pots tornar al menú o entrar en una altra sala.");});
   }
-  function connect(type, name, code = "") {
-    if (window.location.protocol === "file:") {
-      emit("notice", "Per jugar en xarxa, obre el joc des del servidor: http://localhost:3000.");
-      return;
-    }
-    if (name.trim().length > 20) { emit("notice", "El nombre puede tener como máximo 20 caracteres."); return; }
-    disconnect();
-    emit("connection", true);
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const connection = new WebSocket(`${protocol}//${window.location.host}/ws`);
-    socket = connection;
-    clockOffset = 0;
-    lastPositionAt = 0;
-    connection.addEventListener("open", () => {
-      if (socket !== connection) return;
-      send({ type: "ping", sentAt: Date.now() });
-      send({ type, name, code, carId: window.TinyRacersSelectedCar || "galleta" });
-      lastPongAt = Date.now();
-      pingTimer = setInterval(() => {
-        if (Date.now() - lastPongAt > 15000) {
-          disconnect("El servidor no respon. Partida aturada; torna a connectar-te.");
-          return;
-        }
-        send({ type: "ping", sentAt: Date.now() });
-      }, 5000);
-    });
-    connection.addEventListener("message", (event) => {
-      if (socket !== connection) return;
-      let message;
-      try { message = JSON.parse(event.data); } catch { return; }
-      if (message.type === "pong") {
-        lastPongAt = Date.now();
-        // Mitad del viaje de ida y vuelta: ambos equipos usan el reloj del servidor.
-        clockOffset = message.serverTime - (Date.now() + message.sentAt) / 2;
-      } else if (message.type === "joined") playerId = message.playerId;
-      else if (message.type === "state") { room = message.room; emit("state", room); }
-      else if (message.type === "correction") emit("correction", message);
-      else if (message.type === "notice" || message.type === "error") {
-        emit("notice", message.message);
-        if (message.type === "error" && !room) connection.close();
-      }
-    });
-    connection.addEventListener("error", () => {
-      if (socket === connection) emit("notice", "No es pot connectar al servidor. Comprova l'adreça i que estigui en marxa.");
-    });
-    connection.addEventListener("close", () => {
-      if (socket !== connection) return;
-      clearInterval(pingTimer);
-      const wasInRoom = Boolean(room);
-      socket = null;
-      room = null;
-      playerId = null;
-      emit("connection", false);
-      if (wasInRoom) emit("disconnect", "Connexió perduda. La partida s'ha aturat. Torna a entrar a una sala.");
-    });
-  }
-
-  return {
-    get room() { return room; },
-    get playerId() { return playerId; },
-    serverNow: () => Date.now() + clockOffset,
-    on(event, callback) { handlers[event].push(callback); },
-    create: (name, carId) => { window.TinyRacersSelectedCar = carId || window.TinyRacersSelectedCar; connect("create", name); },
-    join: (name, code, carId) => { window.TinyRacersSelectedCar = carId || window.TinyRacersSelectedCar; connect("join", name, code); },
-    leave: () => disconnect(),
-    start: () => send({ type: "start" }),
-    advance: () => send({ type: "advance" }),
-    sendPosition(pose, laps, force = false) {
-      const now = Date.now();
-      if (!room || (!force && now - lastPositionAt < 50)) return;
-      lastPositionAt = now;
-      const me = room.players.find((player) => player.id === playerId);
-      send({ type: "move", matchId: room.matchId, roundIndex: me?.circuitIndex ?? room.roundIndex, x: pose.x, y: pose.y, angle: pose.angle, speed: pose.speed, laps });
-    },
-    finishRound(hits) {
-      const me = room?.players.find((player) => player.id === playerId);
-      if (room) send({ type: "finish", matchId: room.matchId, roundIndex: me?.circuitIndex ?? room.roundIndex, hits });
-    },
-  };
+  return {on:(event,fn)=>handlers[event].push(fn),get playerId(){return playerId;},get room(){return room;},serverNow:()=>Date.now()+offset,create:(name)=>connect("create",name),join:(name,code)=>connect("join",name,code),leave,send,
+    selection:(characterId,carId)=>send({type:"selection",characterId,carId}),ready:(ready)=>send({type:"ready",ready}),track:(environment,seed)=>send({type:"track",environment,seed}),start:()=>send({type:"start"}),input:(input)=>{if(room)send({type:"input",matchId:room.matchId,...input});},rematch:()=>send({type:"rematch"})};
 })();

@@ -540,3 +540,46 @@ Se pidió concretar Tiny Racers como un juego 3D de karts con cámara de persecu
 - `npm.cmd test` pasó: reglas aleatorias, bots iniciados, dos clientes WebSocket, semillas, vehículos comunicados, aislamiento y endpoint.
 - En navegador integrado se comprobó menú, selección 3D de Galleta, arranque de carrera aleatoria, cámara WebGL, minimapa y estado accesible; no aparecieron errores de consola tras servir `renderer3d.js`.
 - La prueba de una carrera completa con tres vueltas manejada con teclado y la prueba entre dos ordenadores físicos quedan pendientes. No se presentan como realizadas.
+
+## Integració segons la descripció revisada · 11 de desembre de 2026
+
+### Revisió prèvia
+
+La versió trobada tenia selecció de cotxe però no personatges independents; canviava de circuit en cada volta; les sales no tenien confirmació de preparació; els pilots automàtics avançaven directament per la línia del traçat; i el minimapa i el dibuix 3D barrejaven punts representats com a objectes i com a arrays. Hi havia textos de diverses llengües i la bateria anterior només cobria fragments d'aquests fluxos. Les entrades anteriors d'aquest diari es conserven com a historial de versions: no descriuen les regles actuals.
+
+### Implementació i decisions
+
+- Interfície, instruccions, missatges, errors de sala, indicadors i resultats en català, amb `lang="ca"`. Menú amb «Juga en solitari» i «Juga en grup», navegació enrere, selecció, cursa i resultats separats.
+- Nou catàleg compartit: Nora de Nata, Roc de Cacau, Ona de Gelea i Pol de Menta. Els quatre personatges tenen siluetes i complements propis, apareixen asseguts i es poden combinar independentment amb quatre carrosseries.
+- Models de Galeta de Xocolata, Gominola, Cupcake i Bastó de Caramel amb geometria diferent. La selecció mostra nom i previsualització WebGL; les prestacions són compartides.
+- Tres rutes base amb identitats visuals diferenciades: Vall de les Galetes, Fàbrica de Xocolata i Jardí de Llaminadures. Variació determinista per llavor, spline tancada, carretera contínua i ampla, vista prèvia del mapa real i botó per generar una altra variant.
+- Validació de la parrilla, separació de trams llunyans i pas amb marge al voltant dels obstacles. Una prova de 300 variants va detectar una deformació massa propera a un altre tram; el generador redueix ara l'amplitud de manera determinista i torna a validar. Les 300 variants passen després de la correcció.
+- Una única variant queda fixada durant les tres voltes. El validador requereix punts interns en ordre i meta en sentit correcte. La primera travessa des de la parrilla no compta com una volta.
+- Nou mòdul de física compartida entre solitari, servidor i pilots automàtics: acceleració, fre, marxa enrere, gir, límits de carretera, xocolata i col·lisions contínues amb sòlids. El gir en contacte i la marxa enrere permeten separar-se d'un obstacle.
+- Els pilots automàtics fan servir ordres de conducció, anticipació de revolts, regulació de velocitat i esquiva lateral. La recuperació torna al darrer punt segur assolit sense modificar el progrés validat.
+- Càmera WebGL de persecució amb interpolació de posició i vista cap al proper revolt. Paisatge diferenciat, línia de meta, parrilla i obstacles recognoscibles. El renderer comparteix les coordenades reals del circuit.
+- Minimapa fix a baix a la dreta, amb meta, posicions reals, colors estables, números, fletxa del jugador local i llegenda. Quan els corredors estan junts, el punt queda a la coordenada real i una línia separa l'etiqueta numerada perquè no quedi tapada. No es mostra en menús o selecció.
+- Sales sense comptes ni contrasenyes, de dues a quatre persones. Cadascú tria personatge i cotxe i confirma «Estic a punt». Canviar una selecció cancel·la la confirmació individual; canviar l'ambient o la variant cancel·la les confirmacions de tothom. Només l'amfitrió tria el mapa i inicia quan tothom està preparat.
+- El servidor ha passat de rebre posicions/llegades declarades a rebre ordres d'acceleració i gir. Calcula el moviment, la sortida, el progrés, les voltes, els temps i el guanyador. Els clients només interpolen el dibuix de les instantànies rebudes.
+- `GET /api/matches/:id` es conserva i retorna mapa, participants, seleccions, classificació, temps, estat i guanyador. L'identificador és únic entre sales. Es conserven fins a 200 partides recents en memòria.
+- Desconnexions amb canvi d'amfitrió i corredor desconnectat als resultats, sense bloquejar els altres. Final quan arriba tothom, 35 segons després de la primera arribada o al límit total de quatre minuts. No s'inventa un temps per als no finalitzats.
+- Es conserven la dependència `ws`, `package-lock.json` i les exclusions de Git. No s'han afegit CDN ni dependències de navegador. El simulador DOM antic de les proves s'ha substituït per un suport CDP que obre Chrome o Edge reals amb un perfil de proves separat.
+- README actualitzat amb les regles vigents, arrencada, sales, controls, arquitectura, endpoint i verificació; esquema de presentació actualitzat en català. No s'ha esborrat l'historial del diari ni s'han fet operacions destructives de Git.
+
+### Verificació efectivament realitzada
+
+- Node v26.13.1. Comprovacions de sintaxi dels scripts del client i del servidor correctes.
+- `npm.cmd test`: nou proves de lògica i quatre de servidor correctes. Inclouen seleccions independents, variants deterministes, parrilla, tres voltes reals, atalls i meta inversa, xocolata, separació de sòlids, recuperació i classificació.
+- Curses de quatre pilots automàtics en nou variants dels tres ambients: tots completen les tres voltes mitjançant la física compartida, sense activar recuperacions per bloqueig.
+- Quatre clients WebSocket locals condueixen una cursa completa a través d'ordres, amb temps de simulació accelerat només al servidor de proves. Tots completen tres voltes i reben exactament el mateix resultat, temps i guanyador; es contrasta també l'endpoint.
+- Es comproven el límit de quatre, el rebuig de la cinquena persona en català, el mínim de dos, els permisos de l'amfitrió, preparació i cancel·lació en canviar selecció o mapa, bloqueig de moviment abans de la sortida, mapa fix durant la cursa, missatges de posició/llegada antics rebutjats, sales aïllades, rutes privades i canvi d'amfitrió.
+- Chrome real en mode sense finestra, WebGL i Canvas reals: menú, navegació enrere, selecció independent d'Ona de Gelea amb Bastó de Caramel, tres ambients, variant nova, compte enrere, moviment amb teclat i minimapa a baix a la dreta amb quatre corredors.
+- Cursa completa en Chrome real amb el jugador conduït per esdeveniments de teclat automatitzats i els tres pilots automàtics: tots quatre completen tres voltes i apareixen als resultats. La cursa observada va acabar aproximadament als 104,5 segons; no s'ha substituït l'estat per forçar una arribada.
+- Quatre finestres de Chrome locals creen/entren a la mateixa sala, trien, confirmen, canvien una selecció, comparteixen mapa i models i inicien la cursa. Una cinquena finestra rep l'error de sala plena. Sense errors de consola o recursos.
+- Captures reals de menú, selecció, mapa, cursa, sala, multijugador i resultats sota `.tmp/browser-*.png`; revisió visual de selecció, carretera, personatges, llegenda, minimapa i classificació.
+- La prova final de mapa comprova amb Canvas real que cadascun dels corredors es dibuixa a la coordenada derivada de la seva posició real, fins i tot quan la numeració es desplaça amb una línia.
+- `git diff --check` sense errors després de netejar un espai final. Els fitxers temporals de navegador i les captures continuen ignorats.
+
+### Límits i continuació
+
+No s'ha fet una partida manual completa ni una prova física entre ordinadors diferents. Les finestres de navegador i els clients WebSocket anteriors s'executen en un únic ordinador. Queden pendents Wi-Fi real, tallafoc, latència entre màquines, navegadors diferents i validació amb lector de pantalla. No hi ha controls tàctils, persistència de partides en base de dades ni recuperació automàtica d'una identitat desconnectada. Els karts comparteixen les col·lisions de carretera i obstacles, però no xoquen físicament entre ells.

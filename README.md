@@ -1,193 +1,129 @@
-﻿# Tiny Racers
+# Tiny Racers · Curses ben dolces
 
-Proyecto de clase **DevChallenge3**: karts en un mundo de dulces pixel art, con juego individual y salas de **2 a 4 jugadores** desde ordenadores distintos. Se conservan los tres circuitos, obstáculos y tres vueltas por ronda. El modo de red usa un servidor Node.js y WebSockets, sin login.
+Joc de karts 3D amb WebGL natiu, quatre pilots originals, quatre cotxes i tres ambients. Tota la interfície és en català. Es pot jugar en solitari contra tres pilots automàtics o en una sala de dues a quatre persones, sense comptes ni contrasenyes.
 
-## Ejecutar
+Aquesta versió substitueix el canvi de circuit per volta: **es tria un únic traçat i s'hi fan tres voltes**. La variant queda fixada fins que s'acaba la cursa.
 
-Instala Node.js **22 o superior** en el ordenador que hará de servidor. Desde PowerShell, en la carpeta del proyecto:
+## Arrencada
+
+Cal Node.js 22 o superior i un navegador d'escriptori amb WebGL.
 
 ```powershell
-cd C:\Users\ainoa\OneDrive\Escritorio\tiny-racers
 npm.cmd ci
 npm.cmd start
 ```
 
-Abre <http://localhost:3000>. Detén el servidor con `Ctrl+C`. La dependencia `ws` está fijada en `package-lock.json`; `node_modules` no se versiona. En otras terminales también puedes usar `npm ci` y `npm start`.
+Obre <http://localhost:3000>. Deixa la terminal oberta i atura el servidor amb Ctrl+C. En una terminal que admeti les ordres directament també pots fer servir `npm ci` i `npm start`. La dependència `ws` es manté fixada a `package-lock.json`. No cal compilació, CDN ni un compte extern.
 
-**JUGAR SOL** conserva el modo individual. Este modo también funciona abriendo `index.html` directamente, pero las salas necesitan abrir la página servida por Node; Live Server y el servidor Python anterior no proporcionan WebSockets.
-
-## Conectar dos ordenadores en la misma red
-
-1. Conecta ambos a la misma red local. Solo el ordenador servidor necesita instalar y arrancar Node con los comandos anteriores; debe mantener esa terminal abierta.
-2. En otra terminal del servidor ejecuta `ipconfig` y busca la **Dirección IPv4** del adaptador Wi-Fi o Ethernet activo. Ejemplo: `192.168.1.50`.
-3. En ambos equipos abre `http://192.168.1.50:3000`, sustituyendo la IP por la real. El servidor también puede usar `http://localhost:3000`. En el segundo equipo, `localhost` apuntaría a ese segundo equipo y no al servidor.
-4. Cada persona escribe su nombre. La primera pulsa **CREAR SALA** y comparte el código de cinco caracteres. La otra introduce ese código y pulsa **ENTRAR**.
-5. Ambos deben ver la misma lista, con nombres, identificadores J1/J2 y colores distintos. Solo el creador puede pulsar **INICIAR PARTIDA**, habilitado a partir de dos jugadores.
-6. La ronda y la cuenta atrás son compartidas. Después de ¡YA!, haz clic en el circuito si perdió el foco y conduce con WASD o flechas. Debes ver los dos karts con su nombre e identificación.
-7. Para comprobar una desconexión, cierra una pestaña o pulsa **SORTIR DE LA SALA**. El otro equipo recibe un mensaje y desaparece ese kart. Con menos de dos jugadores, el servidor devuelve la partida a la espera; con dos o más restantes puede continuar. Si sale el creador, el primero que queda asume ese papel.
-
-El servidor escucha en `0.0.0.0:3000`. Si el segundo equipo no puede abrir la página, permite Node.js en el firewall para **redes privadas**, comprueba la IP y evita redes de invitados con aislamiento entre dispositivos. Desde el segundo equipo puedes comprobar el puerto con `Test-NetConnection -ComputerName 192.168.1.50 -Port 3000`.
-
-Si necesitas una regla explícita en Windows, ejecuta **en PowerShell como administrador del servidor**, solo para tu red privada:
+Per canviar de port en PowerShell:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Tiny Racers TCP 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
+$env:PORT = "3001"
+npm.cmd start
 ```
 
-No se ha modificado automáticamente el firewall. Para repetir pruebas en el mismo ordenador puedes abrir dos pestañas con nombres distintos; eso no sustituye la prueba entre dos equipos físicos.
+El mode solitari també es pot obrir des d'`index.html`; les sales requereixen el servidor Node.
 
-## Qué comparte el servidor
+## Una partida en solitari
 
-- Salas en memoria, código, participantes, colores, creador, ronda, salida, hora común de inicio y estado del campeonato.
-- Posiciones a unos **20 envíos por segundo**; cada navegador conserva la física existente para su kart e interpola los demás. El servidor comprueba formato, límites básicos de movimiento y obstáculos, y corrige posiciones rechazadas. No hay colisión entre karts en esta fase.
-- Reloj sincronizado mediante ping/pong y hora absoluta de salida. En red, cambiar de pestaña detiene tu kart, pero **no pausa la cuenta de los demás**.
-- Resultados y puntos provisionales comunicados por los clientes. La ronda espera a que todos los participantes restantes terminen; solo el creador continúa o reinicia para todos. Los tres trazados siguen un orden fijo.
-- Mensajes de salida y pérdida del servidor; un latido detecta conexiones que dejan de responder en aproximadamente 20 segundos. Tras una pérdida de conexión debes volver a entrar; no hay recuperación automática de identidad ni de partidas interrumpidas. Si una carrera sigue en marcha, se rechazan las entradas tardías. Las salas vacías se borran y reiniciar el servidor borra todas.
+1. Prem **Juga en solitari**.
+2. Tria entre **Nora de Nata**, **Roc de Cacau**, **Ona de Gelea** i **Pol de Menta**.
+3. Tria, independentment, **Galeta de Xocolata**, **Gominola**, **Cupcake** o **Bastó de Caramel**. Els models tenen geometries diferents i el personatge va assegut al vehicle.
+4. Escull **Vall de les Galetes**, **Fàbrica de Xocolata** o **Jardí de Llaminadures**. La vista prèvia mostra el traçat real. **Genera una altra variant** canvia la geometria i els obstacles.
+5. Prem **Comença la cursa**. La sortida és **3, 2, 1, SOM-HI!**. Les tecles premudes abans de la sortida no queden accelerant el kart.
+6. Completa tres voltes seguint els punts interns i travessant la meta en sentit correcte. El primer a acabar guanya.
 
-**Pendientes para la siguiente fase:** generación aleatoria compartida y validación de vueltas/llegada/ganador en el servidor. Actualmente los clientes calculan sus vueltas y notifican el final; los puntos de red no constituyen una clasificación competitiva validada. Se muestran los resultados sin declarar ganador.
+Els botons **Enrere** conserven les seleccions. Des dels resultats, **Torna a jugar** permet tornar a triar; **Menú principal** torna a l'inici.
 
-## Controles
+## Controls i indicadors
 
-| Acción | WASD | Flechas |
+| Acció | Tecla | Alternativa |
 | --- | --- | --- |
-| Acelerar | W | ↑ |
-| Frenar y después retroceder | S | ↓ |
-| Girar a la izquierda | A | ← |
-| Girar a la derecha | D | → |
+| Accelerar | W | ↑ |
+| Frenar i retrocedir | S | ↓ |
+| Girar a l'esquerra | A | ← |
+| Girar a la dreta | D | → |
 
-El kart necesita moverse para girar; si está bloqueado por un borde o un obstáculo puede girar también parado. Al soltar el acelerador pierde velocidad. Cambiar de ventana o pestaña limpia las teclas y detiene tu kart. Haz clic en el canvas para recuperar el control. Se necesita teclado; no hay controles táctiles.
+Fes clic a la pista per recuperar el focus. En solitari, perdre el focus pausa la simulació; en grup el servidor continua i el teu kart deixa de rebre acceleració. Les tecles es netegen quan canvies de finestra, pestanya o pantalla.
 
-Los bordes exterior e interior impiden salir de la pista. Se mantiene el borde visual fino de glaseado de 2 píxeles y el radio de colisión del kart de unos 14 píxeles.
+La pantalla mostra **Posició**, **Volta** i **Temps**. El minimapa fix és a baix a la dreta, representa el circuit real, marca la meta i dibuixa els quatre corredors amb número i color estable. El jugador local té vora blanca i fletxa. La llegenda inclou el personatge i el pilot; els noms complets es poden consultar sobre cada entrada. El mapa s'oculta fora de la cursa.
 
-## Campeonato y obstáculos
+No hi ha controls tàctils. Els menús tenen botons natius, selectors etiquetats, focus visible i avisos de text. Els pilots s'identifiquen per número, nom i personatge, a més del color.
 
-Las rondas siguen un orden fijo para aumentar la dificultad y garantizar que nunca se repita circuito dentro del campeonato:
+## Sales en grup i xarxa local
 
-| Ronda | Circuito | Trazado | Obstáculos | Anchura de pista |
-| --- | --- | --- | --- | --- |
-| 1 | Val de Vainilla | Rectas largas, chicane lateral y estrechamiento gradual | 1 charco, 1 caramelo, 1 galleta | 88 px; mínimo 68 |
-| 2 | Circuit de Cacao | Horquilla hacia el interior y chicane izquierda | 2 charcos, 2 caramelos, 1 galleta | 80 px; mínimo 64 |
-| 3 | Fàbrica de Galetes | Varias curvas cerradas, eses y paso estrecho | 3 charcos, 2 caramelos, 2 galletas | 76 px; mínimo 58 |
+1. Connecta els ordinadors a la mateixa xarxa. Només un ordinador ha d'executar el servidor Node.
+2. En aquest ordinador, executa `ipconfig` i busca l'adreça IPv4 del Wi-Fi o Ethernet actiu.
+3. Als altres ordinadors obre `http://IP_DEL_SERVIDOR:3000`. Per exemple, si la IPv4 és `192.168.1.50`, obre `http://192.168.1.50:3000`. Als altres equips, `localhost` apuntaria al mateix equip, no al servidor.
+4. Entra a **Juga en grup**. Una persona prem **Crea una sala**; les altres escriuen el codi i premen **Uneix-te a una sala**.
+5. Cadascú tria personatge i cotxe i prem **Estic a punt**. Canviar una selecció cancel·la la confirmació d'aquell participant.
+6. L'amfitrió tria l'ambient i la variant. Tothom veu la mateixa vista prèvia. Canviar el mapa cancel·la totes les confirmacions.
+7. L'amfitrió pot prémer **Inicia la cursa** quan hi ha almenys dues persones i totes estan a punt. La cinquena persona rep un error clar de sala plena.
 
-Cada pista tiene puntos de trazado y posiciones de obstáculos propios. La interfaz muestra nombre, dificultad, ronda, vueltas, controles y puntos.
+El servidor escolta a `0.0.0.0`. Si un altre ordinador no hi pot accedir, comprova la IP, la xarxa compartida i l'autorització de Node al tallafoc per a xarxes privades. No es modifica el tallafoc automàticament.
 
-Antes de cada ronda se muestran su número, su nombre y la cuenta **3, 2, 1, ¡YA!**. Durante los números se ignoran aceleración, reversa y giro. En individual la cuenta se pausa al perder foco; en red avanza según el reloj compartido del servidor. Las teclas pulsadas durante la cuenta no quedan almacenadas para la salida.
+Sortir de la sala o tornar al menú tanca la connexió. Si surt l'amfitrió, un altre participant assumeix el paper. Durant la cursa, el corredor desconnectat queda aturat i consta als resultats; no bloqueja els altres. La sala es tanca quan no hi queda ningú. No hi ha reentrada en una cursa en marxa ni recuperació automàtica d'una identitat desconnectada.
 
-- **Chocolate:** tocar el charco limita la velocidad a 38 px/s, también en reversa. Se puede atravesar; al salir vuelve la aceleración habitual hasta 115 px/s hacia delante.
-- **Caramelos y galletas:** son sólidos. El contacto detiene el desplazamiento y pone la velocidad a cero. Puedes girar parado y retroceder para salir, incluso si estás exactamente en contacto; hay espacio para esquivarlos. La salida tiene una zona libre de obstáculos.
-- Los árboles y dulces del jardín siguen siendo decoración. Los obstáculos físicos están sobre la carretera.
+Des dels resultats, **Torna a jugar** retorna els participants a la sala amb les seleccions conservades i la preparació pendent de confirmar.
 
-Se mantienen los controles visibles **1 → 2 → 3 → META**, colocados en rectas para evitar cruces falsos de tramos cercanos. Se añaden **zonas de paso internas**, espaciadas unos 50 píxeles a lo largo del trazado y recorridas en orden y hacia delante. No aparecen nuevas marcas ni instrucciones en la pista. Estas zonas permiten conducir por ambos lados de las curvas, pero impiden sumar una vuelta visitando solo los tres controles mediante un atajo.
+## Mapes, obstacles i pilots automàtics
 
-El primer paso por meta al salir no suma vuelta. Un cruce inverso o fuera de orden reinicia el progreso de la vuelta actual; las vueltas completadas se conservan. Repetir la meta sin recorrer el circuito o saltarse una zona interna no puntúa.
+Els tres ambients tenen rutes base diferents amb rectes, canvis de direcció, esses i revolts tancats. S'hi aplica una deformació determinista segons la llavor i una spline tancada amb tangents contínues. La carretera té 98 unitats d'amplada i la parrilla reparteix quatre karts en dues files separades.
 
-Cada ronda termina al completar **tres vueltas válidas**. Se conceden **100 puntos más una bonificación de hasta 50**, que baja 5 puntos por cada choque con un caramelo o galleta. Mantener el acelerador contra el mismo obstáculo cuenta como un solo contacto hasta separarse de él. Chocolate y bordes no descuentan puntos.
+El generador valida la parrilla, la separació de trams llunyans i l'existència d'un pas amb marge per al kart al voltant dels sòlids. Si una deformació acosta massa dos trams, en redueix l'amplitud de manera determinista i torna a validar. La mateixa llavor i ambient produeixen la mateixa geometria en Node i al navegador.
 
-Entre rondas aparece una tabla con los circuitos completados y sus puntos. Al pulsar **SEGÜENT RONDA**, se carga el siguiente trazado y sus obstáculos, con una nueva cuenta atrás. El kart vuelve a la salida con velocidad cero; se reinician teclas, controles, pasos internos, vueltas y choques de la ronda. Se conserva la puntuación acumulada.
+Hi ha bassals de xocolata que limiten la velocitat només mentre s'hi passa, i galetes i caramels sòlids. Es pot girar en contacte i retrocedir per separar-se'n. La física es calcula en passos de com a màxim 25 ms per evitar travessar obstacles entre fotogrames.
 
-Tras la tercera ronda, en individual aparece la **clasificación final local** con el total y el desglose de las tres carreras. En red aparecen los resultados de los participantes sin asignar un ganador; el creador puede reiniciar el campeonato para todos. **TORNAR A JUGAR** reinicia ronda, puntos, resultados, cuenta atrás y estado del kart. Recargar una página conectada cierra su conexión y abandona la sala.
+Els tres pilots automàtics fan servir el mateix accelerador, fre, gir, límits de carretera, xocolata, col·lisions i validador de voltes que el jugador. Anticipen els revolts amb punts del traçat, regulen la velocitat i trien un desplaçament lateral per esquivar els obstacles. No s'actualitzen directament a una posició avançada del circuit. La recuperació per bloqueig retorna al darrer punt segur ja assolit i no modifica voltes ni punts de pas.
 
-## Estructura y decisiones
+Els karts no xoquen entre ells; sí que comparteixen les col·lisions amb el circuit i els obstacles.
 
-```text
-tiny-racers/
-├── index.html              # Canvas, pantallas y marcadores
-├── server.js               # HTTP, salas, WebSockets y estado compartido
-├── package.json            # Arranque, pruebas y dependencia ws
-├── package-lock.json       # Instalación reproducible
-├── css/styles.css          # Paleta pastel y adaptación de tamaño
-├── js/
-│   ├── track.js            # Trazados, estrechamientos, obstáculos y dibujo
-│   ├── race.js             # Pasos internos, vueltas y puntos del campeonato
-│   ├── network.js          # Conexión, mensajes, latidos y reloj de red
-│   ├── lobby.js            # Crear/unirse, participantes y controles del creador
-│   └── game.js             # Cuenta atrás, física, rondas y clasificación
-├── tests/
-│   ├── phase2.cjs          # Reglas, geometría, pasos libres e integración
-│   ├── game-harness.cjs    # DOM/Canvas simulado para ejecutar el juego real
-│   └── multiplayer.cjs    # Servidor y varios clientes WebSocket reales
-├── docs/diario-ia.md        # Historial y pruebas realizadas/pendientes
-└── README.md
-```
+## Autoritat del servidor i consulta de resultats
 
-Los scripts clásicos se cargan con `defer`: track, race, network, game y lobby. No se necesita compilación. `track.js` también exporta la geometría para reutilizarla desde Node. El servidor publica solo los archivos del juego, nunca `.env`, `.git` ni `node_modules`.
+En grup, el navegador envia ordres d'acceleració i gir. **El servidor calcula el moviment**, la sortida, els punts de pas, les tres voltes, els temps i la classificació. Els missatges antics que pretenien enviar coordenades o declarar una arribada ja no serveixen per guanyar progrés.
 
-En `track.js`, los puntos se unen en un circuito cerrado. El tercer valor opcional de un punto indica su semianchura; se interpola para crear estrechamientos graduales. `roadClearance` calcula el espacio respecto al borde para compartir geometría entre dibujo y colisiones. `pointAt(distance)` sitúa salida, marcas y obstáculos a lo largo del recorrido. Los obstáculos se definen por tipo, fracción del recorrido, desplazamiento lateral y radio.
+Els clients reben instantànies per WebSocket i interpolen el dibuix. La classificació prioritza corredors que han arribat, després voltes i punts de pas validats; els empats exactes es resolen pel número estable. No es confonen un punt de pas amb una volta completada ni un canvi de circuit amb una volta.
 
-El contacto usa la distancia del obstáculo a todo el segmento recorrido por el kart, sumando ambos radios. Esto evita atravesar un sólido entre dos fotogramas o en marcha atrás. Si el kart ya está en contacto, se permite moverse alejándose del obstáculo. El estado de chocolate se comprueba en la posición actual después de mover: desaparece al dejar de tocar el charco y la aceleración habitual vuelve en el siguiente fotograma.
+La cursa acaba quan tots els corredors actius han arribat, quan passen 35 segons des del primer que arriba o quan s'arriba al límit total de quatre minuts. Els altres consten com a **no finalitzat** o **desconnectat**, sense inventar un temps d'arribada.
 
-`race.js` conserva tres vueltas por carrera y `createChampionship()`, que acumula resultados y evita premiar dos veces la misma ronda. `nextPass` guarda la siguiente zona interna pendiente; solo se suma una vuelta con todos los pasos y controles recorridos. `game.js` coordina `startChampionship`, `startRound`, `updateCountdown` y `finishRace`. La cuenta utiliza el mismo bucle de animación y no aplica física mientras sus números están activos.
+`GET /api/matches/:id` retorna:
 
-El lienzo lógico pasa a **720 × 450** para dar espacio a curvas y obstáculos; conserva la proporción 8:5 y el escalado `pixelated`. El arte sigue hecho con rectángulos originales. El fondo solo se recalcula al cargar pista; el kart y las marcas se dibujan cada fotograma. El límite de tiempo por fotograma sigue siendo 0,05 s.
+- `id`, `status`, `track`, `laps` i `elapsed`.
+- `participants` i `standings`, amb seleccions, número, posició, voltes validades, temps i estat.
+- `winner`, amb l'identificador del primer que ha completat les tres voltes, o `null` si no n'hi ha cap.
 
-## Cómo probar
+L'identificador de partida és únic entre sales. Les dades es guarden en memòria, fins a 200 partides recents, i es perden en reiniciar Node. Les rutes HTTP públiques es limiten als fitxers del client: no s'exposen `.env`, `.git`, el servidor ni `node_modules`.
 
-1. **Salida y cuenta atrás:** pulsa JUGAR SOL o inicia desde una sala con dos jugadores. Comprueba ronda y nombre antes de 3, 2, 1, ¡YA! Mantén W/A o flechas durante los números: no debe moverse ni girar. En red, compara ambas pantallas y verifica que perder foco en una no detiene la cuenta de la otra.
-2. **Obstáculos:** conduce sobre un charco y observa la reducción de velocidad; sal de él y comprueba que puedes acelerar otra vez. Choca con un caramelo y con una galleta: deben detenerte. Mantén W contra ellos, gira parado y retrocede con S para escapar. Prueba también las flechas.
-3. **Pasos y curvas:** completa cada circuito, utilizando ambos lados para esquivar sólidos. Prueba las chicanes, las horquillas y los estrechamientos; los bordes deben seguir impidiendo salir de la pista.
-4. **Vueltas:** al salir, la meta debe mantener 0/3. Recorre el circuito completo y sus controles antes de cruzarla. Repite la meta hacia delante/atrás sin hacer el circuito: no debe sumar vueltas. Intenta cortar una chicane y omitir parte del recorrido: no debe aceptar la vuelta si faltan pasos internos.
-5. **Cambio de ronda:** completa tres vueltas y revisa la tabla de resultados. Pulsa SEGÜENT RONDA. Comprueba el nombre nuevo, el trazado y obstáculos diferentes, la cuenta atrás, la salida libre y los contadores a cero. Los puntos deben conservarse. Repite para la tercera ronda.
-6. **Puntuación:** una ronda sin choques con sólidos suma 150 puntos. Un solo contacto suma 145; mantener el acelerador contra el mismo sólido no debe restar más. La bonificación nunca baja de cero.
-7. **Final y reinicio:** después de tres rondas debe aparecer la clasificación final con el total y los tres resultados, sin una cuarta ronda. TORNAR A JUGAR vuelve a ronda 1, puntos 0, controles y vueltas 0, resultados anteriores borrados y una nueva cuenta atrás.
-8. **Regresión:** cambia de pestaña con una tecla pulsada y vuelve; comprueba parada y recuperación del foco. Revisa botones con Tab/Enter, consola F12, tamaños de ventana y distintos navegadores. En ventanas pequeñas la tarjeta de resultados permite desplazamiento vertical.
-
-## Pruebas automáticas realizadas
-
-Desde la raíz:
+## Verificació
 
 ```powershell
 npm.cmd test
+npm.cmd run test:browser
+npm.cmd run test:browser:full
 ```
 
-La batería pasó con los scripts reales y DOM/Canvas simulado. Comprueba tres trazados y distribuciones distintos; límites, zona de salida libre y paso local alrededor de cada sólido; vueltas completas por el centro y por ambos lados, pasos internos omitidos, sentido inverso y meta repetida; cuenta 3/2/1/YA a 30/60/120 FPS con posición/orientación inmóviles y pausa al perder foco/visibilidad; transición de las tres rondas, puntos acumulados, tablas, clasificación y reinicio completo. También prueba los nueve sólidos a 30/60/120 FPS, separación desde contacto exacto, giro y salida marcha atrás, y los seis charcos con recuperación de aceleración al salir.
+`npm.cmd test` executa nou proves de lògica i quatre proves de servidor. Comprova variants transitables, seleccions independents, parrilla, sentit de meta i tres voltes, xocolata, separació de col·lisions, recuperació sense progrés i classificació. Els pilots automàtics completen curses en nou variants dels tres ambients. Quatre clients WebSocket condueixen una cursa completa a través d'ordres, amb temps de simulació accelerat al servidor de proves, i comparen resultats i guanyador. També es comproven preparació, cinquena persona rebutjada, canvi d'amfitrió, aïllament i rutes privades.
 
-Las siete pruebas de red abren un servidor HTTP/WebSocket y clientes reales en puertos locales. Comprueban salas y códigos, colores/identificadores, mínimo de dos y máximo de cuatro, permisos del creador, aislamiento, hora compartida, bloqueo antes de salida, intercambio de posiciones, correcciones básicas, tres rondas, puntos provisionales, reinicio, entradas tardías, cambio de creador y limpieza al desconectar. También se ejecutan `network.js`, `lobby.js` y `game.js` con DOM/Canvas simulado: dos clientes conducen, dibujan ambos karts y pasan de ronda. Se comprueban pérdida del servidor, timeout y rutas HTTP privadas.
+Les proves de navegador utilitzen Chrome o Edge reals en mode sense finestra amb un perfil separat sota `.tmp/`. Necessiten un navegador ja instal·lat; si no es troba al camí habitual, configura `BROWSER_PATH`. No descarreguen navegadors ni afegeixen dependències.
 
-Para las llegadas de la integración se prepara el estado con dos vueltas, los controles y los pasos internos completados y se conduce hasta meta. Las tres vueltas completas se verifican por separado en las reglas mediante posiciones del recorrido; no se afirma haber conducido todo el campeonato con teclado.
+La prova curta recorre seleccions, navegació, variants, sortida, conducció, WebGL, minimapa i quatre finestres connectades. La prova completa afegeix una cursa de tres voltes del jugador mitjançant esdeveniments de teclat automatitzats, amb els tres pilots automàtics competint. Desa captures a `.tmp/browser-*.png` i detecta errors de consola o recursos. Aquestes comprovacions són diferents de les simulacions sense navegador.
 
-**Pendiente en navegador y dos ordenadores físicos:** confirmar acceso por IP/firewall, movimiento y latencia bajo Wi-Fi real, cuenta atrás en ambas pantallas, cierre de pestaña y pérdida real de red, las tres rondas completas, presentación de sala/resultados, consola, foco, accesibilidad y navegadores distintos. Las conexiones automáticas se probaron dentro de un solo ordenador y no renderizan CSS.
+**Limitacions de verificació:** no s'ha jugat manualment tota la cursa ni s'ha provat una xarxa física entre dos o quatre ordinadors. Les finestres de Chrome i els clients WebSocket de les proves s'executen en un únic ordinador. Queden pendents Wi-Fi real, tallafoc, navegadors diferents i validació amb lector de pantalla.
 
-El punto de continuación y las tareas pendientes para la próxima sesión están documentados al final de `docs/diario-ia.md`.
+## Fitxers principals
 
-## Implementación actual: pistas aleatorias y resultados validados
+| Fitxer | Responsabilitat |
+| --- | --- |
+| `js/catalog.js` | Personatges, cotxes, ambients i colors estables |
+| `js/track.js` | Generació, geometria compartida, obstacles i validació |
+| `js/race.js` | Punts de pas, tres voltes i classificació |
+| `js/physics.js` | Moviment compartit, col·lisions i conducció dels pilots automàtics |
+| `js/renderer3d.js` | Geometria 3D, càmera, models, paisatge i mapa 2D real |
+| `js/network.js` | Connexió asíncrona, ordres i avisos en català |
+| `js/lobby.js` | Seleccions, preparació i variant compartida |
+| `js/game.js` | Navegació, solitari, controls, cursa i resultats |
+| `server.js` | HTTP, sales i simulació autoritativa |
+| `tests/` | Proves de lògica, xarxa i navegador real |
+| `docs/diario-ia.md` | Historial conservat i nova verificació |
 
-Cada campeonato crea tres semillas nuevas. `createRandomTrack(seed)` genera puntos de una pista cerrada, cambia radios, curvas y obstáculos, comprueba la salida y usa la misma semilla en todos los clientes de una sala.
-
-En una sala el servidor conserva el progreso de cada piloto: movimiento permitido, zonas de paso, sentido de la meta y tres vueltas. El cliente no puede enviar una vuelta o proclamarse ganador. Una ronda termina cuando llegan todos o tras tres minutos; los demás aparecen como `no finalizado`. El desempate es determinista: puntuación y después identificador estable (`J1`, `J2`, ...).
-
-El estado temporal se consulta con `GET /api/matches/:id`. Devuelve `status`, `round`, `participants`, `standings` y `winner` cuando termina. El resultado se conserva mientras el proceso Node siga activo; no hay base de datos.
-
-La prueba LAN entre dos ordenadores físicos debe hacerse abriendo `http://IP_LOCAL_DEL_SERVIDOR:3000` en el segundo ordenador: nunca `localhost`, porque allí apuntaría al propio segundo ordenador.
-
-## Reglas actuales de la carrera
-
-La pantalla inicial ofrece **1 jugador** y **2 jugadores**. El modo de 1 jugador crea tres bots con identificadores `B1`, `B2` y `B3`, velocidades distintas y la misma validación de trazado que el piloto local. El modo de 2 jugadores muestra crear/unirse a sala y no usa cuentas.
-
-Ahora hay una sola carrera de tres vueltas: cada vuelta usa uno de los tres circuitos generados al principio. Cada piloto cambia de circuito al completar su propia vuelta; la posición y los rivales de otros circuitos no se mezclan. El tiempo total no se reinicia. La clasificación prioriza circuito completado, después zonas de paso y finalmente el tiempo de llegada. El servidor conserva al ganador y marca `no finalizado` al vencer el límite.
-
-Los resultados se consultan con `GET /api/matches/:id` y contienen `status`, `round`, `participants`, `standings` y `winner`. Las salas mantienen la misma secuencia de semillas para todos los clientes. Las pantallas antiguas de puntos y de avance manual entre rondas ya no forman parte del flujo actual.
-
-### Pruebas actuales
-
-```powershell
-npm.cmd ci
-npm.cmd test
-```
-
-`tests/phase2.cjs` se ha actualizado: comprueba tres mapas aleatorios, una vuelta válida por circuito y la aparición de los tres bots mediante el juego real sobre DOM/Canvas simulado. La comprobación visual en navegador y la conexión LAN entre dos equipos deben distinguirse de esas simulaciones.
-
-## Versión 3D actual
-
-La carrera usa WebGL nativo mediante [js/renderer3d.js](./js/renderer3d.js), sin CDN ni login. La carretera, los bordes, obstáculos y karts se dibujan como volúmenes 3D; la cámara se coloca detrás y por encima del kart local y sigue su orientación suavemente. Los cuatro modelos son Galleta, Gominola, Cupcake y Bastón de caramelo. Comparten prestaciones, pero cambian carrocería, ruedas y decoración.
-
-El flujo es: menú → selección 3D de coche → carrera local con tres bots o sala de 2 jugadores → resultado. El minimapa fijo de la esquina usa el trazado real del circuito actual, meta, orientación del jugador y rivales del mismo circuito. El jugador local se marca con un borde claro además del color.
-
-El servidor sigue siendo el responsable de las semillas, la validación, los cambios individuales de circuito y el ganador. El `carId` elegido se envía al crear o unirse a la sala y se comparte en los estados WebSocket.
-
-Si el navegador no ofrece WebGL, la carrera 3D no puede renderizarse; se debe usar un navegador moderno con WebGL habilitado. Esta comprobación de compatibilidad no se puede sustituir por el canvas simulado de Node.
-
-### Verificación de esta versión
-
-- `npm.cmd test`: pruebas de semillas, reglas de una vuelta, bots, dos clientes, carencia de llegada falsa, aislamiento de salas y endpoint.
-- Navegador integrado: menú 1/2 jugadores, selección de Galleta, previsualización WebGL, arranque de pista aleatoria, cámara 3D/minimapa y ausencia de errores de consola observables.
-- Pendiente real: completar manualmente las tres vueltas con teclado, probar los cuatro modelos conduciendo, y verificar una carrera WebGL entre dos ordenadores físicos de la misma red.
+`.gitignore` conserva les exclusions de dependències, temporals, logs i configuracions locals, i permet `.env.example`.

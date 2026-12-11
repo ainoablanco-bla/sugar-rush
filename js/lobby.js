@@ -1,56 +1,46 @@
 "use strict";
-
-(() => {
-  const network = window.TinyRacersNetwork;
-  const name = document.querySelector("#player-name");
-  const code = document.querySelector("#join-code");
-  const create = document.querySelector("#create-room");
-  const join = document.querySelector("#join-room");
-  const start = document.querySelector("#start-room");
-  const leave = document.querySelector("#leave-room");
-  const roomLabel = document.querySelector("#room-code");
-  const participants = document.querySelector("#participants");
-  const notice = document.querySelector("#network-notice");
-  let connecting = false;
-  let previousList = "";
-  let previousPhase = null;
-
-  function refresh(room) {
-    const inside = Boolean(room);
-    create.disabled = join.disabled = connecting || inside;
-    name.disabled = code.disabled = connecting || inside;
-    leave.hidden = !inside && !connecting;
-    start.hidden = !inside;
-    start.disabled = !inside || room.hostId !== network.playerId || room.players.length < 2 || room.phase !== "lobby";
-    roomLabel.textContent = inside ? `SALA ${room.code}` : "SENSE SALA";
-    const list = inside ? room.players.map(({ id, name, carId, color, circuitIndex, finished }) => ({ id, name, carId, color, circuitIndex, finished, host: id === room.hostId })) : [];
-    const serialized = JSON.stringify(list);
-    if (serialized === previousList) return;
-    previousList = serialized;
-    participants.replaceChildren();
-    for (const player of list) {
-      const item = document.createElement("li");
-      const badge = document.createElement("span");
-      badge.className = "player-badge";
-      badge.style.backgroundColor = player.color;
-      badge.textContent = player.id;
-      item.append(badge, document.createTextNode(` ${player.name}${player.id === network.playerId ? " (tú)" : ""}${player.host ? " · creador" : ""} · ${player.carId || "galleta"} · ${player.finished ? "meta" : `vuelta ${Math.min(3, (player.circuitIndex || 0) + 1)}/3`}`));
-      participants.append(item);
-    }
+window.TinyRacersLobby=(()=>{
+  const C=window.TinyRacersCatalog,N=window.TinyRacersNetwork,$=(id)=>document.getElementById(id);
+  let current=null,preview=null,lastKey="",track=null;
+  function options(select,items){for(const item of items){const option=document.createElement("option");option.value=item.id;option.textContent=item.name;select.append(option);}}
+  function init(){
+    options($("lobby-character"),C.characters);options($("lobby-car"),C.cars);options($("lobby-environment"),C.environments);
+    try{preview=window.TinyRacersRenderer3D.create($("lobby-preview"));}catch{}
+    const select=()=>N.selection($("lobby-character").value,$("lobby-car").value);
+    $("lobby-character").addEventListener("change",select);$("lobby-car").addEventListener("change",select);
+    $("ready-button").addEventListener("click",()=>{const me=current?.players.find((p)=>p.id===N.playerId);if(me)N.ready(!me.ready);});
+    $("lobby-environment").addEventListener("change",()=>N.track($("lobby-environment").value,Math.floor(Math.random()*0x7ffffffe)+1));
+    $("lobby-variant").addEventListener("click",()=>N.track(current.trackChoice.environment,Math.floor(Math.random()*0x7ffffffe)+1));
+    $("start-room").addEventListener("click",N.start);
   }
-  create.addEventListener("click", () => { notice.textContent = "Connectant…"; network.create(name.value, window.TinyRacersSelectedCar); });
-  join.addEventListener("click", () => { notice.textContent = "Connectant…"; network.join(name.value, code.value, window.TinyRacersSelectedCar); });
-  start.addEventListener("click", () => network.start());
-  leave.addEventListener("click", () => { network.leave(); refresh(null); notice.textContent = "Has sortit de la sala."; });
-  network.on("connection", (value) => { connecting = value; if (!network.room) previousPhase = null; refresh(network.room); });
-  network.on("state", (room) => {
-    connecting = false;
-    if (notice.textContent === "Connectant…") notice.textContent = "Sala connectada. Comparteix el codi i espera l'inici del creador.";
-    if (room.phase === "countdown" && previousPhase !== "countdown") notice.textContent = "Compte enrere compartit. Prepara't per sortir!";
-    previousPhase = room.phase;
-    refresh(room);
-  });
-  network.on("notice", (message) => { notice.textContent = message; });
-  network.on("disconnect", (message) => { notice.textContent = message; refresh(null); });
-  refresh(null);
+  function render(room){
+    current=room;
+    const me=room.players.find((p)=>p.id===N.playerId),host=room.hostId===N.playerId;
+    if(!me)return;
+    const key=JSON.stringify([room.players,room.hostId,room.trackChoice]);
+    if(key===lastKey)return;lastKey=key;
+    $("room-code").textContent=room.code;$("room-count").textContent=`${room.players.length} / 4`;
+    $("host-label").textContent=host?"Ets l'amfitrió. Tria el circuit i espera que tothom estigui a punt.":`L'amfitrió és ${room.players.find((p)=>p.id===room.hostId)?.name}. El circuit es comparteix amb tothom.`;
+    $("participants").replaceChildren();
+    for(const p of room.players){
+      const li=document.createElement("li"),name=document.createElement("strong"),badge=document.createElement("span"),selection=document.createElement("span"),ready=document.createElement("span");
+      badge.className="badge";badge.style.backgroundColor=C.colors[p.number-1];badge.textContent=p.number;
+      name.append(badge,document.createTextNode(p.name+(p.id===N.playerId?" (tu)":"")));
+      selection.textContent=`${C.getCharacter(p.characterId).name} · ${C.getCar(p.carId).name}`;
+      ready.className="ready-state";ready.textContent=p.ready?"✓ A punt":"Pendent de confirmar";
+      li.append(name,selection,ready);$("participants").append(li);
+    }
+    $("lobby-character").value=me.characterId;$("lobby-car").value=me.carId;
+    preview?.preview(me.characterId,me.carId);
+    $("ready-button").textContent=me.ready?"A punt ✓ · Cancel·la":"Estic a punt";$("ready-button").setAttribute("aria-pressed",String(me.ready));
+    $("lobby-environment").value=room.trackChoice.environment;$("lobby-environment").disabled=!host;$("lobby-variant").disabled=!host;
+    $("track-permission").textContent=host?"Només tu pots canviar l'ambient i la variant.":"Només l'amfitrió pot canviar l'ambient i la variant.";
+    $("lobby-track-name").textContent=C.getEnvironment(room.trackChoice.environment).name;
+    $("lobby-variant-label").textContent=`Variant ${room.trackChoice.seed} · Mateix traçat per a tothom`;
+    track=window.TinyRacersTrack.createTrack(room.trackChoice.environment,room.trackChoice.seed);
+    window.TinyRacersRenderer3D.map($("lobby-map"),track);
+    $("start-room").hidden=!host;$("start-room").disabled=room.players.length<2||!room.players.every((p)=>p.ready);
+    $("start-reason").textContent=room.players.length<2?"Espera almenys una altra persona.":!room.players.every((p)=>p.ready)?"Cal que tothom estigui a punt.":host?"Tot preparat. Pots iniciar la cursa.":"Tot preparat. L'amfitrió iniciarà la cursa.";
+  }
+  return {init,render};
 })();

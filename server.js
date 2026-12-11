@@ -1,304 +1,143 @@
 "use strict";
-
-const http = require("node:http");
-const fs = require("node:fs/promises");
-const path = require("node:path");
-const { randomInt } = require("node:crypto");
-const { WebSocketServer, WebSocket } = require("ws");
-const tracks = require("./js/track.js");
-
-const colors = ["#e9769c", "#60bcca", "#aa88d5", "#e3aa45"];
-const files = ["index.html", "css/styles.css", "js/track.js", "js/race.js", "js/renderer3d.js", "js/network.js", "js/lobby.js", "js/game.js"];
-const mime = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript" };
-
-function createGameServer({ countdownMs = 3000, tickMs = 50, heartbeatMs = 10000 } = {}) {
-  const rooms = new Map();
-  const matches = new Map();
-  const circuits = Array.from({ length: tracks.totalTracks }, (_, index) => tracks.createTrack(index));
-  const server = http.createServer(async (request, response) => {
-    const match = new URL(request.url, "http://localhost").pathname.match(/^\/api\/matches\/([A-Za-z0-9-]+)$/);
-    if (request.method === "GET" && match) {
-      const saved = matches.get(match[1]);
-      if (!saved) { response.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "Partida desconocida" })); return; }
-      response.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end(JSON.stringify(saved));
-      return;
-    }
-    let file;
-    try { file = new URL(request.url, "http://localhost").pathname.slice(1) || "index.html"; }
-    catch { response.writeHead(400).end(); return; }
-    // Solo se publican los archivos del juego; nunca .env, .git ni node_modules.
-    if (!["GET", "HEAD"].includes(request.method) || !files.includes(file)) {
-      response.writeHead(404).end("No trobat");
-      return;
-    }
-    try {
-      const content = await fs.readFile(path.join(__dirname, file));
-      response.writeHead(200, { "Content-Type": `${mime[path.extname(file)]}; charset=utf-8`, "Cache-Control": "no-store" });
-      response.end(request.method === "HEAD" ? undefined : content);
-    } catch { response.writeHead(500).end("No s'ha pogut carregar el joc"); }
+const http=require("node:http");
+const fs=require("node:fs/promises");
+const path=require("node:path");
+const {randomInt,randomUUID}=require("node:crypto");
+const {WebSocketServer,WebSocket}=require("ws");
+const catalog=require("./js/catalog.js");
+const tracks=require("./js/track.js");
+const physics=require("./js/physics.js");
+const rules=require("./js/race.js");
+const publicFiles=["index.html","css/styles.css",...["catalog","track","race","physics","renderer3d","network","lobby","game"].map((name)=>`js/${name}.js`)];
+const mime={".html":"text/html",".css":"text/css",".js":"text/javascript"};
+function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScale=1,raceLimitSeconds=240}={}) {
+  const rooms=new Map(),matches=new Map();
+  const server=http.createServer(async(req,res)=>{
+    let url;
+    try{url=new URL(req.url,"http://localhost");}catch{res.writeHead(400).end("Adreça no vàlida.");return;}
+    if(!["GET","HEAD"].includes(req.method)){res.writeHead(405).end("Mètode no permès.");return;}
+    const match=url.pathname.match(/^\/api\/matches\/([a-zA-Z0-9-]+)$/);
+    if(match){const data=matches.get(match[1]);res.writeHead(data?200:404,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}).end(req.method==="HEAD"?undefined:JSON.stringify(data||{error:"No s'ha trobat aquesta partida."}));return;}
+    const file=url.pathname.slice(1)||"index.html";
+    if(!publicFiles.includes(file)){res.writeHead(404).end("No s'ha trobat aquest recurs.");return;}
+    try{const content=await fs.readFile(path.join(__dirname,file));res.writeHead(200,{"Content-Type":`${mime[path.extname(file)]}; charset=utf-8`,"Cache-Control":"no-store"}).end(req.method==="HEAD"?undefined:content);}
+    catch{res.writeHead(500).end("No s'ha pogut carregar el joc.");}
   });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
-  server.on("upgrade", (request, socket, head) => {
-    if (request.url !== "/ws") { socket.destroy(); return; }
-    // El navegador debe conectar desde la página servida por este mismo equipo.
-    if (request.headers.origin) {
-      try {
-        if (new URL(request.headers.origin).host !== request.headers.host) { socket.destroy(); return; }
-      } catch { socket.destroy(); return; }
-    }
-    wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws));
+  const wss=new WebSocketServer({noServer:true,maxPayload:4096});
+  server.on("upgrade",(req,socket,head)=>{
+    if(req.url!=="/ws"){socket.destroy();return;}
+    if(req.headers.origin){try{if(new URL(req.headers.origin).host!==req.headers.host){socket.destroy();return;}}catch{socket.destroy();return;}}
+    wss.handleUpgrade(req,socket,head,(ws)=>wss.emit("connection",ws));
   });
-
-  function send(socket, message) {
-    if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount < 65536) socket.send(JSON.stringify(message));
+  const send=(socket,message)=>{if(socket.readyState===WebSocket.OPEN&&socket.bufferedAmount<131072)socket.send(JSON.stringify(message));};
+  function result(room) {
+    const standings=rules.standings(room.runners||[]).map((r,index)=>({...physics.serialize(r),position:index+1,status:r.race.finished?"finalitzat":!r.connected?"desconnectat":room.phase==="finished"?"no finalitzat":"en curs",time:r.race.finishTime}));
+    return {id:room.matchId,status:room.phase,track:{...room.trackChoice,name:catalog.getEnvironment(room.trackChoice.environment).name},laps:3,elapsed:room.elapsed,participants:standings,standings,winner:standings.find((r)=>r.race.finished)?.id||null};
   }
-  function broadcast(room, message) {
-    for (const player of room.players.values()) send(player.socket, message);
+  function save(room){if(room.matchId){matches.set(room.matchId,result(room));if(matches.size>200)matches.delete(matches.keys().next().value);}}
+  function snapshot(room){return {type:"state",serverTime:Date.now(),room:{code:room.code,hostId:room.hostId,phase:room.phase,trackChoice:room.trackChoice,matchId:room.matchId,startAt:room.startAt,elapsed:room.elapsed||0,players:[...room.players.values()].map(({socket,lastInputAt,...p})=>p),runners:(room.runners||[]).map(physics.serialize),result:room.matchId?result(room):null}};}
+  function publish(room){save(room);const state=snapshot(room);for(const p of room.players.values())send(p.socket,state);}
+  function notice(room,message){for(const p of room.players.values())send(p.socket,{type:"notice",message});}
+  function maybeFinish(room){
+    if(room.phase!=="racing")return;
+    const firstFinish=Math.min(Infinity,...room.runners.filter((r)=>r.race.finished).map((r)=>r.race.finishTime));
+    if(room.elapsed>=Math.min(raceLimitSeconds,firstFinish+35)||room.runners.every((r)=>r.race.finished||!r.connected)){room.phase="finished";publish(room);}
   }
-  function snapshot(room) {
-    return {
-      type: "state", serverTime: Date.now(),
-      room: {
-        code: room.code, hostId: room.hostId, phase: room.phase,
-        roundIndex: room.roundIndex, circuitIndex: room.roundIndex, matchId: room.matchId, startAt: room.startAt,
-        trackSeed: room.trackSeeds?.[room.roundIndex] || 0, trackSeeds: room.trackSeeds || [], deadline: room.deadline,
-        players: [...room.players.values()].map(({ socket, lastMoveAt, ...player }) => player),
-      },
-    };
-  }
-  const publish = (room) => broadcast(room, snapshot(room));
-  const notice = (room, message) => broadcast(room, { type: "notice", message });
-
-  function makeCode() {
-    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let code;
-    do { code = Array.from({ length: 5 }, () => alphabet[randomInt(alphabet.length)]).join(""); } while (rooms.has(code));
-    return code;
-  }
-
-  function startPlayerCircuit(room, player, index, slot = 0) {
-    const track = room.tracks[index];
-    const point = track.pointAt(-28 - Math.floor(slot / 2) * 34);
-    const offset = slot % 2 === 0 ? -16 : 16;
-    player.circuitIndex = index;
-    player.spawn = { x: point.x - Math.sin(point.angle) * offset, y: point.y + Math.cos(point.angle) * offset, angle: point.angle, speed: 0 };
-    player.pose = { ...player.spawn };
-    player.laps = index;
-    player.finished = false;
-    player.serverRace = createServerRace(track);
-    player.lastMoveAt = room.startAt;
-  }
-
-  function startRound(room) {
-    room.phase = "countdown";
-    room.startAt = Date.now() + countdownMs;
-    [...room.players.values()].forEach((player, index) => startPlayerCircuit(room, player, 0, index));
-    publish(room);
-  }
-
-  function checkRoundFinished(room) {
-    if (room.phase === "racing" && ([...room.players.values()].every((player) => player.finished) || Date.now() >= room.deadline)) {
-      for (const player of room.players.values()) if (!player.finished) player.results.push({ points: 0, status: "no finalizado" });
-      room.phase = "finished";
-      saveMatch(room);
-      publish(room);
+  const validSelection=(message)=>catalog.characters.some((c)=>c.id===message.characterId)&&catalog.cars.some((c)=>c.id===message.carId);
+  wss.on("connection",(socket)=>{
+    let room=null,player=null,lastWindow=Date.now(),messages=0;
+    socket.alive=true;socket.on("pong",()=>{socket.alive=true;});socket.on("error",()=>{});
+    const error=(message)=>send(socket,{type:"error",message});
+    function leave(){
+      if(!room||!player)return;
+      const previous=room,runner=previous.runners?.find((r)=>r.id===player.id);
+      if(runner){runner.connected=false;runner.pose.speed=0;}
+      previous.players.delete(player.id);
+      if(previous.players.size===0){save(previous);rooms.delete(previous.code);}
+      else{if(previous.hostId===player.id)previous.hostId=previous.players.keys().next().value;notice(previous,`${player.name} ha sortit de la sala.`);maybeFinish(previous);publish(previous);}
+      room=null;player=null;
     }
-  }
-
-  function saveMatch(room) {
-    if (!room.matchId) return;
-    const ranking = [...room.players.values()].map((player) => ({ id: player.id, name: player.name, circuitIndex: player.circuitIndex || 0, progress: player.serverRace?.nextPass || 0, score: player.score, finished: player.finished, finishTime: player.finishTime || null, results: player.results })).sort((a, b) => {
-      if (a.finished !== b.finished) return a.finished ? -1 : 1;
-      if (a.finished && b.finished) return a.finishTime - b.finishTime;
-      return b.circuitIndex - a.circuitIndex || b.progress - a.progress || a.id.localeCompare(b.id);
-    });
-    matches.set(String(room.matchId), { id: String(room.matchId), status: room.phase, round: Math.max(room.roundIndex + 1, ...ranking.map((item) => item.circuitIndex + 1)), participants: ranking, standings: ranking, winner: room.phase === "finished" ? ranking[0]?.id || null : null, updatedAt: new Date().toISOString() });
-  }
-
-  // Validador pequeño y determinista del recorrido. Solo avanza al siguiente
-  // punto de paso y exige cruzar la meta en sentido correcto; el cliente no
-  // puede declarar vueltas o ganador enviando un número distinto.
-  function createServerRace(track) {
-    const nearest = (pose) => {
-      let best = 0; let distance = Infinity;
-      for (let d = 0; d < track.length; d += 8) {
-        const point = track.pointAt(d);
-        const value = Math.hypot(pose.x - point.x, pose.y - point.y);
-        if (value < distance) { distance = value; best = d; }
-      }
-      return best;
-    };
-    return { laps: 0, finished: false, nextPass: 0, distance: null, update(from, to) {
-      if (this.finished) return;
-      const current = nearest(to);
-      if (this.distance === null) { this.distance = nearest(from); return; }
-      const advanced = current >= this.distance ? current - this.distance : current + track.length - this.distance;
-      if (advanced > 0 && advanced < track.length * 0.35) {
-        const previousDistance = this.distance;
-        this.distance = current;
-        while (this.nextPass < track.passPoints.length && Math.hypot(to.x - track.passPoints[this.nextPass].x, to.y - track.passPoints[this.nextPass].y) < track.passPoints[this.nextPass].halfWidth - 8) this.nextPass += 1;
-        if (this.nextPass === track.passPoints.length && current < 35 && previousDistance > track.length - 80) {
-          this.laps += 1; this.nextPass = 0; this.distance = current;
-          if (this.laps >= 3) this.finished = true;
-        }
-      }
-    } };
-  }
-
-  wss.on("connection", (socket) => {
-    let room = null;
-    let player = null;
-    socket.alive = true;
-    socket.on("pong", () => { socket.alive = true; });
-    socket.on("error", () => {}); // El cierre notifica y limpia la sala.
-    const error = (message) => send(socket, { type: "error", message });
-
-    function leave() {
-      if (!room || !player) return;
-      const previousRoom = room;
-      previousRoom.players.delete(player.id);
-      notice(previousRoom, `${player.name} (${player.id}) s'ha desconnectat.`);
-      if (previousRoom.players.size === 0) rooms.delete(previousRoom.code);
-      else {
-        if (previousRoom.hostId === player.id) {
-          previousRoom.hostId = previousRoom.players.keys().next().value;
-          notice(previousRoom, `${player.name} ha sortit. El primer participant restant és ara el creador de la sala.`);
-        }
-        // La desconexión no bloquea al piloto restante: puede acabar esta
-        // ronda solo y los no conectados quedan fuera de la clasificación.
-        if (previousRoom.phase !== "lobby" && previousRoom.players.size === 0) previousRoom.phase = "finished";
-        else checkRoundFinished(previousRoom);
-        publish(previousRoom);
-      }
-      room = null;
-      player = null;
-    }
-    socket.on("close", leave);
-    socket.on("message", (data, isBinary) => {
-      let message;
-      try { if (isBinary) throw new Error(); message = JSON.parse(data.toString()); }
-      catch { error("Missatge no vàlid."); return; }
-      if (!message || typeof message !== "object") { error("Missatge no vàlid."); return; }
-      if (message.type === "ping") {
-        if (Number.isFinite(message.sentAt)) send(socket, { type: "pong", sentAt: message.sentAt, serverTime: Date.now() });
-        return;
-      }
-      if (message.type === "leave") { leave(); send(socket, { type: "left" }); return; }
-      if (message.type === "create" || message.type === "join") {
-        if (room) { error("Ja ets en una sala."); return; }
-        let name = typeof message.name === "string" ? message.name.trim().replace(/[\x00-\x1f]/g, "") : "";
-        if (name.length > 20) { error("El nom puede tener como máximo 20 caracteres."); return; }
+    socket.on("close",leave);
+    socket.on("message",(data,binary)=>{
+      if(Date.now()-lastWindow>1000){lastWindow=Date.now();messages=0;}if(++messages>150){error("Hi ha massa missatges. Espera un moment.");return;}
+      let m;try{if(binary)throw new Error();m=JSON.parse(data.toString());if(!m||typeof m!=="object"||Array.isArray(m))throw new Error();}catch{error("El missatge no és vàlid.");return;}
+      if(m.type==="ping"){if(Number.isFinite(m.sentAt))send(socket,{type:"pong",sentAt:m.sentAt,serverTime:Date.now()});return;}
+      if(m.type==="leave"){leave();send(socket,{type:"left"});return;}
+      if(m.type==="create"||m.type==="join"){
+        if(room){error("Ja ets dins d'una sala.");return;}
+        const name=typeof m.name==="string"?m.name.trim().replace(/[\x00-\x1f]/g,""):"";
+        if(name.length>20){error("El nom pot tenir com a màxim 20 caràcters.");return;}
         let target;
-        if (message.type === "create") {
-          if (rooms.size >= 100) { error("Servidor ple. Prova-ho més tard."); return; }
-          const code = makeCode();
-          target = { code, hostId: null, phase: "lobby", roundIndex: 0, matchId: 0, startAt: 0, deadline: 0, nextId: 1, players: new Map() };
-          rooms.set(code, target);
-        } else {
-          const code = typeof message.code === "string" ? message.code.trim().toUpperCase() : "";
-          target = rooms.get(code);
-          if (!target) { error("No existeix cap sala amb aquest codi."); return; }
-          if (target.phase !== "lobby") { error("La partida ja ha començat. Espera una nova sala."); return; }
-          if (target.players.size >= colors.length) { error("Sala plena: màxim 4 jugadors."); return; }
+        if(m.type==="create"){
+          if(rooms.size>=100){error("El servidor és ple. Torna-ho a provar més tard.");return;}
+          let code;const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+          do{code=Array.from({length:5},()=>alphabet[randomInt(alphabet.length)]).join("");}while(rooms.has(code));
+          target={code,hostId:null,phase:"lobby",players:new Map(),trackChoice:{environment:"galetes",seed:randomInt(1,0x7fffffff)},matchId:null,startAt:0,elapsed:0};
+          rooms.set(code,target);
+        }else{
+          target=rooms.get(typeof m.code==="string"?m.code.trim().toUpperCase():"");
+          if(!target){error("No existeix cap sala amb aquest codi.");return;}
+          if(target.phase!=="lobby"){error("La cursa ja ha començat. Espera la propera cursa.");return;}
+          if(target.players.size>=4){error("La sala és plena: com a màxim hi poden jugar quatre persones.");return;}
         }
-        room = target;
-        if (!name) name = `Jugador ${room.nextId}`;
-        const color = colors.find((value) => ![...room.players.values()].some((item) => item.color === value));
-        const carId = ["galleta", "gominola", "cupcake", "baston"].includes(message.carId) ? message.carId : "galleta";
-        player = {
-          id: `J${room.nextId++}`, name, carId, color, pose: null, spawn: null,
-          laps: 0, finished: false, score: 0, results: [], socket, lastMoveAt: 0,
-        };
-        room.players.set(player.id, player);
-        if (!room.hostId) room.hostId = player.id;
-        send(socket, { type: "joined", playerId: player.id });
-        publish(room);
-        return;
+        room=target;
+        const number=[1,2,3,4].find((n)=>![...room.players.values()].some((p)=>p.number===n));
+        player={id:randomUUID(),number,name:name||`Pilot ${number}`,characterId:"nora",carId:"galeta",ready:false,socket,lastInputAt:0};
+        room.players.set(player.id,player);if(!room.hostId)room.hostId=player.id;
+        send(socket,{type:"joined",playerId:player.id});publish(room);return;
       }
-      if (!room || !player) { error("Primer crea una sala o entra amb un codi."); return; }
-      if (message.type === "start" || message.type === "advance") {
-        if (room.hostId !== player.id) { error("Només el creador pot continuar."); return; }
-        if (room.players.size < (message.type === "start" ? 2 : 1)) { error(message.type === "start" ? "Calen almenys dos jugadors." : "No queda cap pilot actiu."); return; }
-        if (message.type === "start") {
-          if (!["lobby", "finished"].includes(room.phase)) { error("La partida ja està en marxa."); return; }
-          room.roundIndex = 0;
-          room.matchId += 1;
-          room.trackSeeds = Array.from({ length: 3 }, () => randomInt(1, 0x7fffffff));
-          room.tracks = room.trackSeeds.map((seed) => tracks.createRandomTrack(seed));
-          for (const item of room.players.values()) { item.score = 0; item.results = []; }
-        } else { error("La carrera cambia de circuito automáticamente para cada piloto."); return; }
-        room.deadline = Date.now() + countdownMs + 180000;
-        startRound(room);
-        saveMatch(room);
-      } else if (message.type === "move") {
-        if (room.phase !== "racing" || Date.now() < room.startAt || player.finished || message.matchId !== room.matchId || message.roundIndex !== player.circuitIndex) return;
-        const { x, y, angle, speed, laps } = message;
-        if (![x, y, angle, speed].every(Number.isFinite) || Math.abs(angle) > 100000 || Math.abs(speed) > 115 || !Number.isInteger(laps) || laps < 0 || laps > 3) return;
-        const track = room.tracks[player.circuitIndex];
-        const elapsed = Math.max(0, (Date.now() - player.lastMoveAt) / 1000);
-        if (Math.hypot(x - player.pose.x, y - player.pose.y) > Math.min(100, elapsed * 140 + 8) ||
-            !track.canPlaceKart(x, y, 10) || track.solidBetween(player.pose, { x, y }, 10 * Math.SQRT2)) {
-          send(socket, { type: "correction", matchId: room.matchId, roundIndex: room.roundIndex, pose: player.pose });
-          return;
-        }
-        player.serverRace.update(player.pose, { x, y });
-        if (laps !== player.serverRace.laps) { send(socket, { type: "correction", matchId: room.matchId, roundIndex: room.roundIndex, pose: player.pose }); return; }
-        player.pose = { x, y, angle, speed };
-        player.laps = player.serverRace.laps;
-        player.lastMoveAt = Date.now();
-        if (player.serverRace.finished) { saveMatch(room); }
-      } else if (message.type === "finish") {
-        if (room.phase !== "racing" || player.finished || message.matchId !== room.matchId || message.roundIndex !== room.roundIndex) return;
-        if (!Number.isInteger(message.hits) || message.hits < 0 || message.hits > 10000 || !player.serverRace?.finished) return;
-        const points = 100 + Math.max(0, 50 - message.hits * 5);
-        player.results.push({ points, hits: message.hits });
-        player.score += points;
-        player.pose.speed = 0;
-        if (player.circuitIndex < 2) {
-          startPlayerCircuit(room, player, player.circuitIndex + 1, [...room.players.keys()].indexOf(player.id));
-        } else {
-          player.finished = true;
-          player.finishTime = Date.now();
-          player.laps = 3;
-        }
-        checkRoundFinished(room);
+      if(!room||!player){error("Primer crea una sala o uneix-te a una sala.");return;}
+      if(m.type==="selection"){
+        if(room.phase!=="lobby"){error("No pots canviar la selecció durant la cursa.");return;}
+        if(!validSelection(m)){error("Tria un personatge i un cotxe de la llista.");return;}
+        if(player.characterId!==m.characterId||player.carId!==m.carId){player.characterId=m.characterId;player.carId=m.carId;player.ready=false;}
         publish(room);
-      }
+      }else if(m.type==="track"){
+        if(player.id!==room.hostId){error("Només l'amfitrió pot triar el circuit.");return;}
+        if(room.phase!=="lobby"){error("El circuit queda fixat durant tota la cursa.");return;}
+        if(!catalog.environments.some((e)=>e.id===m.environment)||!Number.isInteger(m.seed)||m.seed<1||m.seed>0xffffffff){error("La variant del circuit no és vàlida.");return;}
+        try{tracks.createTrack(m.environment,m.seed);}catch{error("Aquesta variant no és transitable. Genera'n una altra.");return;}
+        room.trackChoice={environment:m.environment,seed:m.seed};for(const p of room.players.values())p.ready=false;publish(room);
+      }else if(m.type==="ready"){
+        if(room.phase!=="lobby"){error("La cursa ja està en marxa.");return;}
+        player.ready=m.ready===true;publish(room);
+      }else if(m.type==="start"){
+        if(player.id!==room.hostId){error("Només l'amfitrió pot iniciar la cursa.");return;}
+        if(room.phase!=="lobby"){error("La cursa ja està en marxa.");return;}
+        if(room.players.size<2){error("Calen almenys dues persones per començar.");return;}
+        if(![...room.players.values()].every((p)=>p.ready)){error("Tothom ha de prémer «Estic a punt» abans de començar.");return;}
+        room.track=tracks.createTrack(room.trackChoice.environment,room.trackChoice.seed);room.matchId=randomUUID();room.elapsed=0;room.startAt=Date.now()+countdownMs;
+        room.runners=[...room.players.values()].map((p)=>physics.createRunner(room.track,p));room.phase="countdown";publish(room);
+      }else if(m.type==="input"){
+        if(room.phase!=="racing"||m.matchId!==room.matchId)return;
+        if(!Number.isFinite(m.throttle)||!Number.isFinite(m.steer)||Math.abs(m.throttle)>1||Math.abs(m.steer)>1)return;
+        const runner=room.runners.find((r)=>r.id===player.id);if(runner)runner.input={throttle:m.throttle,steer:m.steer};player.lastInputAt=Date.now();
+      }else if(m.type==="rematch"){
+        if(room.phase!=="finished"){error("Espera que s'acabi la cursa.");return;}
+        room.phase="lobby";room.runners=[];room.matchId=null;room.elapsed=0;for(const p of room.players.values())p.ready=false;publish(room);
+      }else{error("Aquesta acció no està disponible.");}
     });
   });
-
-  const tick = setInterval(() => {
-    for (const room of rooms.values()) {
-      if (room.phase === "countdown" && Date.now() >= room.startAt) room.phase = "racing";
-      if (room.phase === "racing") checkRoundFinished(room);
-      if (["countdown", "racing"].includes(room.phase)) publish(room);
+  let previous=Date.now();
+  const tick=setInterval(()=>{
+    const now=Date.now(),dt=Math.min(.1,(now-previous)/1000);previous=now;
+    for(const room of rooms.values()){
+      if(room.phase==="countdown"&&now>=room.startAt)room.phase="racing";
+      if(room.phase==="racing"){
+        for(const p of room.players.values())if(now-p.lastInputAt>500){const r=room.runners.find((r)=>r.id===p.id);if(r)r.input={throttle:0,steer:0};}
+        let remaining=dt*timeScale;
+        while(remaining>1e-8){const step=Math.min(.025,remaining);room.elapsed+=step;physics.step(room.track,room.runners,step,room.elapsed);remaining-=step;}
+        maybeFinish(room);
+      }
+      if(["countdown","racing"].includes(room.phase))publish(room);
     }
-  }, tickMs);
-  const heartbeat = setInterval(() => {
-    for (const socket of wss.clients) {
-      if (!socket.alive) { socket.terminate(); continue; }
-      socket.alive = false;
-      socket.ping();
-    }
-  }, heartbeatMs);
-
-  return {
-    server,
-    close() {
-      clearInterval(tick);
-      clearInterval(heartbeat);
-      for (const socket of wss.clients) socket.terminate();
-      wss.close();
-      return new Promise((resolve) => server.close(resolve));
-    },
-  };
+  },tickMs);
+  const heartbeat=setInterval(()=>{for(const socket of wss.clients){if(!socket.alive){socket.terminate();continue;}socket.alive=false;socket.ping();}},heartbeatMs);
+  return {server,async close(){clearInterval(tick);clearInterval(heartbeat);for(const s of wss.clients)s.terminate();wss.close();await new Promise((resolve)=>server.close(resolve));}};
 }
-
-if (require.main === module) {
-  const game = createGameServer();
-  const port = Number(process.env.PORT || 3000);
-  game.server.on("error", (error) => { console.error(`No se puede iniciar: ${error.message}`); process.exitCode = 1; game.close(); });
-  game.server.listen(port, "0.0.0.0", () => console.log(`Tiny Racers: http://localhost:${port} · En otro equipo: http://IP_DEL_SERVIDOR:${port}`));
+if(require.main===module){
+  const game=createGameServer();const port=Number(process.env.PORT||3000);
+  game.server.on("error",(error)=>{console.error(`No s'ha pogut iniciar el servidor: ${error.code==="EADDRINUSE"?"el port ja està ocupat.":error.message}`);process.exitCode=1;game.close();});
+  game.server.listen(port,"0.0.0.0",()=>console.log(`Tiny Racers: http://localhost:${port} · Altres equips: http://IP_DEL_SERVIDOR:${port}`));
 }
-
-module.exports = { createGameServer };
+module.exports={createGameServer};

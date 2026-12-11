@@ -1,80 +1,42 @@
-// DOM/Canvas mínimo: ejecuta los scripts reales sin instalar un navegador.
-const fs = require("node:fs");
-const path = require("node:path");
-const vm = require("node:vm");
-
-module.exports = function createGame(startFor, network) {
-  const sandbox = { window: { __TINY_RACERS_TEST_FIXED_TRACKS__: true } };
-  vm.createContext(sandbox);
-  const run = (file) => vm.runInContext(fs.readFileSync(path.join(__dirname, "..", file), "utf8"), sandbox);
-  run("js/track.js");
-  run("js/race.js");
-  run("js/renderer3d.js");
-  const state = {};
-  if (network) sandbox.window.TinyRacersNetwork = network;
-  const createTrack = sandbox.window.TinyRacersTrack.createTrack;
-  sandbox.window.TinyRacersTrack.createTrack = (index) => {
-    const track = createTrack(index);
-    if (startFor) track.start = startFor(track);
-    // El paisaje se comprueba aparte; aquí interesan la física y la interfaz.
-    track.draw = () => {};
-    track.drawGates = () => {};
-    return track;
-  };
-  const createRace = sandbox.window.TinyRacersRace.create;
-  sandbox.window.TinyRacersRace.create = (track) => {
-    state.track = track;
-    state.race = createRace(track);
-    return state.race;
-  };
-  function element() {
-    return {
-      hidden: false, textContent: "", listeners: {},
-      addEventListener(type, callback) { this.listeners[type] = callback; },
-      focus() {
-        document.activeElement?.listeners.blur?.();
-        document.activeElement = this;
-      },
-    };
-  }
-  const elements = {};
-  const ids = ["game", "minimap", "preview-canvas", "play-button", "two-player-button", "menu-button", "network-panel", "car-selection", "car-name", "car-description", "car-prev", "car-next", "car-confirm", "start-screen", "game-status", "track-name", "lap-counter", "checkpoint-counter", "round-counter", "score-counter", "finish-screen", "finish-title", "finish-summary", "finish-hint", "replay-button", "countdown-screen", "countdown-round", "countdown-track", "countdown-number", "standings", "final-score", "mode-label", "online-results"];
-  for (let i = 0; i < 3; i += 1) ids.push(`result-row-${i}`, `result-track-${i}`, `result-points-${i}`);
-  for (const id of ids) {
-    elements[id] = element();
-  }
-  const context = new Proxy({}, {
-    get(target, key) {
-      if (key === "translate") return (x, y) => { state.position = { x, y }; state.drawnKarts?.push({ x, y }); };
-      if (key === "rotate") return (angle) => { state.angle = angle; };
-      if (key === "drawImage") return () => { state.labels = []; state.drawnKarts = []; };
-      if (key === "fillText") return (label) => { state.labels.push(label); };
-      return target[key] ?? (() => {});
-    },
+"use strict";
+// Real headless Chromium through CDP. No mocked DOM, Canvas or WebGL.
+const fs=require("node:fs/promises"),path=require("node:path"),{spawn}=require("node:child_process"),{WebSocket}=require("ws");
+const delay=(ms)=>new Promise((resolve)=>setTimeout(resolve,ms));
+async function startBrowser(){
+  const candidates=[process.env.BROWSER_PATH,"C:/Program Files/Google/Chrome/Application/chrome.exe","C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe","/usr/bin/chromium","/usr/bin/google-chrome"].filter(Boolean);
+  let executable;for(const candidate of candidates){try{await fs.access(candidate);executable=candidate;break;}catch{}}
+  if(!executable)throw new Error("No s'ha trobat Chrome o Edge. Indica'n el camí amb BROWSER_PATH.");
+  const profile=path.resolve(__dirname,"../.tmp/browser-"+Date.now());await fs.mkdir(profile,{recursive:true});
+  const processHandle=spawn(executable,["--headless=new","--remote-debugging-port=0","--remote-debugging-address=127.0.0.1","--user-data-dir="+profile,"--no-first-run","--no-default-browser-check","--disable-background-timer-throttling","--disable-renderer-backgrounding","--disable-backgrounding-occluded-windows","--window-size=1280,1000","about:blank"],{stdio:["ignore","ignore","pipe"],windowsHide:true});
+  let stderr="";
+  const endpoint=await new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>reject(new Error("Chrome no ha exposat CDP: "+stderr.slice(-500))),20000);
+    processHandle.once("error",(err)=>{clearTimeout(timeout);reject(err);});
+    processHandle.once("exit",(code)=>{clearTimeout(timeout);reject(new Error("Chrome s'ha tancat: "+code+" "+stderr.slice(-500)));});
+    processHandle.stderr.on("data",(chunk)=>{stderr+=chunk;const match=stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);if(match){clearTimeout(timeout);resolve(match[1]);}});
   });
-  for (const id of ["game", "minimap", "preview-canvas"]) elements[id].getContext = (kind) => kind === "2d" ? context : null;
-  const document = {
-    activeElement: null, hidden: false, listeners: {},
-    querySelector: (selector) => elements[selector.slice(1)],
-    createElement: () => ({ getContext: () => context }),
-    addEventListener(type, callback) { this.listeners[type] = callback; },
-  };
-  const frames = [];
-  const listeners = {};
-  sandbox.document = document;
-  sandbox.window.requestAnimationFrame = (callback) => frames.push(callback);
-  sandbox.window.addEventListener = (type, callback) => { listeners[type] = callback; };
-  run("js/game.js");
-  let time = 0;
-  return {
-    state, elements, frames, document, listeners,
-    click: (id) => elements[id].listeners.click(),
-    key: (type, code) => listeners[type]({ code, preventDefault() {} }),
-    step(count, fps = 60) {
-      for (let i = 0; i < count; i += 1) {
-        time += 1000 / fps;
-        frames.shift()?.(time);
-      }
-    },
-  };
-};
+  const socket=new WebSocket(endpoint);await new Promise((resolve,reject)=>{socket.once("open",resolve);socket.once("error",reject);});
+  let counter=0;const pending=new Map(),listeners=new Map();
+  socket.on("message",(data)=>{const m=JSON.parse(data);if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}else for(const fn of listeners.get(m.sessionId)||[])fn(m);});
+  const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++counter;const timer=setTimeout(()=>{pending.delete(id);reject(new Error("CDP sense resposta: "+method));},20000);pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params,sessionId}));});
+  async function page(url){
+    const {targetId}=await send("Target.createTarget",{url:"about:blank",newWindow:true}),{sessionId}=await send("Target.attachToTarget",{targetId,flatten:true});
+    const errors=[],failedRequests=[];
+    listeners.set(sessionId,[(m)=>{if(m.method==="Runtime.exceptionThrown")errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);if(m.method==="Runtime.consoleAPICalled"&&m.params.type==="error")errors.push(m.params.args.map((a)=>a.value||a.description).join(" "));if(m.method==="Network.responseReceived"&&m.params.response.status>=400)failedRequests.push([m.params.response.url,m.params.response.status]);}]);
+    const call=(method,params)=>send(method,params,sessionId);
+    await call("Runtime.enable");await call("Page.enable");await call("Network.enable");await call("Emulation.setDeviceMetricsOverride",{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
+    await call("Emulation.setFocusEmulationEnabled",{enabled:true});
+    async function evaluate(expression){const result=await call("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);return result.result.value;}
+    await call("Page.navigate",{url});
+    const p={targetId,call,evaluate,errors,failedRequests,
+      async waitFor(expression,timeout=5000){const end=Date.now()+timeout;while(Date.now()<end){if(await evaluate(expression))return;await delay(30);}throw new Error("No s'ha complert: "+expression);},
+      async click(id){await evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)});if(!e||e.disabled||e.closest('[hidden]'))throw Error("Botó no disponible: "+${JSON.stringify(id)});e.focus();e.click();})()`);},
+      async select(id,value){await evaluate(`(()=>{const e=document.getElementById(${JSON.stringify(id)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);},
+      async screenshot(name){const {data}=await call("Page.captureScreenshot",{format:"png",captureBeyondViewport:false});const destination=path.resolve(__dirname,"../.tmp/"+name+".png");await fs.writeFile(destination,Buffer.from(data,"base64"));return destination;},
+      async close(){await send("Target.closeTarget",{targetId});listeners.delete(sessionId);}
+    };
+    await p.waitFor("Boolean(window.TinyRacersApp)");return p;
+  }
+  return {page,async close(){try{await send("Browser.close");}catch{}socket.close();if(processHandle.exitCode===null)processHandle.kill();}};
+}
+module.exports={startBrowser,delay};
