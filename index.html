@@ -10,7 +10,10 @@
     <link rel="stylesheet" href="css/styles.css">
     <script src="js/track.js" defer></script>
     <script src="js/race.js" defer></script>
+    <script src="js/renderer3d.js" defer></script>
+    <script src="js/network.js" defer></script>
     <script src="js/game.js" defer></script>
+    <script src="js/lobby.js" defer></script>
   </head>
   <body>
     <div class="page">
@@ -28,30 +31,56 @@
           <p class="intro-note">La teva primera volta comença aquí.</p>
         </div>
 
+        <section id="network-panel" class="network-panel" aria-label="Sala multijugador">
+          <div class="network-heading"><h2>Sala multijugador</h2><strong id="room-code">SENSE SALA</strong></div>
+          <div class="network-fields">
+            <label>El teu nom<input id="player-name" maxlength="20" autocomplete="nickname" placeholder="Nom del pilot"></label>
+            <button id="create-room" type="button">CREAR SALA</button>
+            <label>Codi de sala<input id="join-code" maxlength="5" autocomplete="off" placeholder="ABCDE"></label>
+            <button id="join-room" type="button">ENTRAR</button>
+          </div>
+          <ul id="participants" class="participants" aria-label="Participants"></ul>
+          <div class="network-actions">
+            <button id="start-room" type="button" hidden disabled>INICIAR PARTIDA</button>
+            <button id="leave-room" type="button" hidden>SORTIR DE LA SALA</button>
+          </div>
+          <p id="network-notice" role="status">Crea una sala i comparteix el codi. El creador pot iniciar amb 2–4 jugadors.</p>
+        </section>
+
+        <section id="car-selection" class="car-selection" aria-label="Selección de coche" hidden>
+          <div class="selection-copy"><span class="edition">GARAGE DE DULCES</span><h2 id="car-name">Galleta</h2><p id="car-description">Chasis crujiente con detalles de chocolate.</p><p>Todos los karts tienen las mismas prestaciones.</p></div>
+          <canvas id="preview-canvas" width="520" height="300" aria-label="Previsualización 3D del coche seleccionado"></canvas>
+          <div class="selection-actions"><button id="car-prev" type="button">◀ ANTERIOR</button><button id="car-confirm" type="button">CONFIRMAR COCHE</button><button id="car-next" type="button">SIGUIENTE ▶</button></div>
+        </section>
+
         <section class="arcade" aria-label="Juego Tiny Racers">
           <div class="arcade-bar">
             <span><span class="status-dot" aria-hidden="true"></span> <span id="track-name">VALL DE VAINILLA</span></span>
-            <span class="local-label">1 JUGADOR · LOCAL</span>
+            <span id="mode-label" class="local-label">1 JUGADOR · LOCAL</span>
           </div>
 
           <div class="race-bar" aria-label="Progreso de carrera" aria-live="polite" aria-atomic="true">
             <span id="round-counter">RONDA 1 / 3 · SUAU</span>
             <span id="lap-counter">VOLTES 0 / 3</span>
             <span id="checkpoint-counter">CONTROLS 0 / 3</span>
-            <span id="score-counter">PUNTS 0</span>
+            <span id="score-counter">Tiempo 0.0 s</span>
           </div>
 
           <div class="game-stage">
-            <canvas id="game" width="720" height="450" tabindex="0" aria-label="Circuito visto desde arriba. Usa W o flecha arriba para acelerar, S o abajo para frenar y retroceder, A y D o izquierda y derecha para girar." aria-describedby="controls">
-              Tu navegador necesita ser compatible con Canvas 2D para jugar a Sugar Rush.
+            <canvas id="game" width="960" height="600" tabindex="0" aria-label="Carrera 3D vista desde detrás del kart. Usa W o flecha arriba para acelerar, S o abajo para frenar y retroceder, A y D o izquierda y derecha para girar." aria-describedby="controls">
+              Tu navegador necesita ser compatible con WebGL para jugar a Tiny Racers.
             </canvas>
+            <canvas id="minimap" width="190" height="125" aria-label="Minimapa fijo del circuito actual"></canvas>
 
             <div id="start-screen" class="start-screen">
               <div class="start-card">
                 <span class="edition">★ EL GUST DE LA VELOCITAT ★</span>
                 <h1><span>SUGAR</span><span>RUSH</span></h1>
-                <p>3 rondes. 3 circuits. ¡Esquiva els dolços!</p>
-                <button id="play-button" type="button">JUGAR <span aria-hidden="true">▶</span></button>
+                <p>Una carrera, tres vueltas y tres circuitos aleatorios. Completa cada trazado para cambiar de pista.</p>
+                <div class="main-menu-actions">
+                  <button id="play-button" type="button">1 JUGADOR <span aria-hidden="true">▶</span></button>
+                  <button id="two-player-button" type="button">2 JUGADORES <span aria-hidden="true">◆</span></button>
+                </div>
                 <span class="start-hint">WASD O FLETXES PER CONDUIR</span>
               </div>
             </div>
@@ -66,22 +95,15 @@
               <div class="start-card finish-card">
                 <span class="edition">★ UNA VICTORIA MOLT DOLÇA ★</span>
                 <h2 id="finish-title">¡META!</h2>
-                <p id="finish-summary">Has completat las 3 voltes vàlides.</p>
-                <table class="results-table">
-                  <caption>Resultats acumulats</caption>
-                  <thead><tr><th scope="col">Circuit</th><th scope="col">Punts</th></tr></thead>
-                  <tbody>
-                    <tr id="result-row-0" hidden><th id="result-track-0" scope="row"></th><td id="result-points-0"></td></tr>
-                    <tr id="result-row-1" hidden><th id="result-track-1" scope="row"></th><td id="result-points-1"></td></tr>
-                    <tr id="result-row-2" hidden><th id="result-track-2" scope="row"></th><td id="result-points-2"></td></tr>
-                  </tbody>
-                </table>
+                <p id="finish-summary">Has completado las tres vueltas válidas.</p>
+                <p id="online-results" class="online-results" hidden></p>
                 <table id="standings" class="results-table" hidden>
                   <caption>Classificació final · 1 jugador</caption>
                   <thead><tr><th scope="col">Pos.</th><th scope="col">Pilot</th><th scope="col">Total</th></tr></thead>
                   <tbody><tr><td>1</td><th scope="row">Kart de maduixa</th><td id="final-score"></td></tr></tbody>
                 </table>
-                <button id="replay-button" type="button">TORNAR A JUGAR</button>
+                <button id="replay-button" type="button">VOLVER A JUGAR</button>
+                <button id="menu-button" type="button" hidden>MENÚ PRINCIPAL</button>
                 <span id="finish-hint" class="start-hint">TRES CIRCUITS DIFERENTS</span>
               </div>
             </div>
@@ -100,7 +122,7 @@
           </section>
           <section class="instruction">
             <span class="instruction-number">02</span>
-            <div><h2>Tres voltes de galleta</h2><p>Segueix les fletxes: controls 1 → 2 → 3 → META.<br>Només cuentan les voltes en ordre. Els marges et detenen.</p></div>
+            <div><h2>Una carrera, tres pistas</h2><p>Completa los controles 1 → 2 → 3 → META. Cada corredor cambia al siguiente circuito al terminar su vuelta.</p></div>
           </section>
         </div>
         <noscript><p class="no-script">Activa JavaScript en el teu navegador per poder jugar.</p></noscript>

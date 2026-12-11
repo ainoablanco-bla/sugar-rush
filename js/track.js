@@ -1,7 +1,7 @@
 /* Cada circuito comparte su geometría entre el dibujo y las colisiones. */
 "use strict";
 
-window.TinyRacersTrack = (() => {
+const TinyRacersTrack = (() => {
   const width = 720;
   const height = 450;
   // El tercer valor opcional de un punto es su semianchura: estrecha la pista.
@@ -123,6 +123,35 @@ window.TinyRacersTrack = (() => {
       draw: (ctx) => draw(ctx, track, roadClearance),
       drawGates: (ctx, nextGate) => drawGates(ctx, track, nextGate),
     };
+    return track;
+  }
+
+  // Generador determinista: el servidor comparte la semilla y cada navegador
+  // reconstruye exactamente la misma pista sin enviar un mapa enorme.
+  function createRandomTrack(seed) {
+    let state = (Number(seed) >>> 0) || 1;
+    const random = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+    const points = Array.from({ length: 16 }, (_, i) => {
+      const angle = -Math.PI / 2 + i * Math.PI * 2 / 16;
+      const wobble = 0.9 + random() * 0.2;
+      return [360 + Math.cos(angle) * 270 * wobble, 225 + Math.sin(angle) * 160 * wobble];
+    });
+    const obstacles = [];
+    for (let i = 0; i < 6; i += 1) {
+      const types = ["cookie", "candy", "xocolata"];
+      obstacles.push([types[i % types.length], 0.12 + i * 0.13, (random() < 0.5 ? -1 : 1) * (10 + random() * 7), types[i % 3 === 0 ? 2 : 1]]);
+    }
+    const layout = { name: "Pista sorpresa", difficulty: "ALEATORIA", halfWidth: 42, points,
+      checkpoints: [[4, 0.5], [8, 0.5], [12, 0.5]], obstacles };
+    const previous = layouts.push(layout) - 1;
+    const track = createTrack(previous);
+    layouts.pop();
+    track.id = `random-${Number(seed) >>> 0}`;
+    track.seed = Number(seed) >>> 0;
+    track.name = `Pista sorpresa ${String(track.seed).slice(-4)}`;
     return track;
   }
 
@@ -249,5 +278,9 @@ window.TinyRacersTrack = (() => {
     }
   }
 
-  return { createTrack, totalTracks: layouts.length };
-})();
+  return { createTrack, createRandomTrack, totalTracks: layouts.length };
+ºººº})();
+
+// La misma geometría sirve en el navegador y en el servidor Node.
+if (typeof window !== "undefined") window.TinyRacersTrack = TinyRacersTrack;
+if (typeof module !== "undefined") module.exports = TinyRacersTrack;

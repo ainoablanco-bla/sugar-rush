@@ -30,6 +30,27 @@ button { font: inherit; }
 .intro { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 0 18px; }
 .eyebrow { font-size: 11px; letter-spacing: 1.5px; margin: 0; }
 .intro-note { color: var(--muted); font-size: 13px; margin: 0; }
+.network-panel { margin-bottom: 24px; padding: 18px; border: 3px solid var(--ink); background: #fff0e4; box-shadow: 4px 4px #ead5d2; }
+.car-selection { margin-bottom: 24px; padding: 18px; border: 3px solid var(--ink); background: #fff0e4; box-shadow: 4px 4px #ead5d2; text-align: center; }
+.car-selection canvas { display: block; width: min(100%, 520px); height: auto; margin: 8px auto; border: 3px solid var(--ink); image-rendering: pixelated; }
+.selection-copy h2 { margin: 4px 0; color: var(--pink); font-size: 28px; }
+.selection-copy p { margin: 6px; color: var(--muted); font-size: 12px; }
+.selection-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.selection-actions button { padding: 9px 13px; border: 2px solid var(--ink); background: #bce5c5; color: var(--ink); font: bold 12px "Courier New", monospace; cursor: pointer; }
+.network-heading, .network-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.network-heading h2 { margin: 0; }
+#room-code { font: bold 18px "Courier New", monospace; letter-spacing: 2px; }
+.network-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 16px; }
+.network-fields label { display: grid; gap: 5px; font-size: 12px; }
+.network-fields input { max-width: 100%; width: 160px; padding: 9px; border: 2px solid var(--ink); color: var(--ink); background: #fffaf2; font: inherit; }
+#join-code { text-transform: uppercase; letter-spacing: 2px; }
+.network-panel button { padding: 9px 12px; border: 2px solid var(--ink); box-shadow: 2px 2px var(--ink); background: #bce5c5; color: var(--ink); font: bold 12px "Courier New", monospace; cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.55; }
+.network-panel button:focus-visible, .network-panel input:focus-visible { outline: 3px dashed #ad426c; outline-offset: 4px; }
+.participants { padding: 0; list-style: none; font-size: 12px; line-height: 2; }
+.player-badge { display: inline-block; padding: 0 7px; border: 2px solid var(--ink); color: #302636; font-weight: bold; }
+#network-notice { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.online-results { white-space: pre-line; text-align: left; line-height: 1.7; }
 .arcade { overflow: hidden; border: 4px solid var(--ink); border-radius: 8px; background: var(--ink); box-shadow: 7px 7px 0 #ead5d2; }
 .arcade-bar, .arcade-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 11px; letter-spacing: 1px; }
 .arcade-bar { min-height: 42px; padding: 0 20px; background: var(--ink); color: #fff5e5; }
@@ -38,6 +59,8 @@ button { font: inherit; }
 .race-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 10px 20px; color: var(--ink); background: #f4dca0; font: bold 11px "Courier New", monospace; }
 .race-bar span { white-space: nowrap; }
 .game-stage { position: relative; }
+#game { display: block; width: 100%; height: auto; min-height: 360px; background: #a9d8b2; image-rendering: auto; }
+#minimap { position: absolute; right: 12px; top: 12px; width: 190px; height: 125px; border: 3px solid #fff4dc; box-shadow: 0 0 0 2px var(--ink); background: #49364f; image-rendering: pixelated; }
 canvas { display: block; width: 100%; height: auto; aspect-ratio: 8 / 5; image-rendering: pixelated; background: #c6e9cf; }
 canvas:focus-visible { outline: 3px dashed #49364f; outline-offset: -8px; }
 .start-screen { position: absolute; inset: 0; display: grid; place-items: center; background: #fff3df24; }
@@ -57,10 +80,13 @@ h1 { margin: 16px 0 18px; font-family: "Courier New", monospace; font-size: clam
 h1 span { display: block; color: #ef86a3; text-shadow: 3px 0 var(--ink), -3px 0 var(--ink), 0 -3px var(--ink), 0 3px var(--ink), 4px 6px var(--ink); }
 h1 span + span { color: #f4d47d; margin-top: 8px; }
 .start-card p { font-size: 13px; margin: 0 0 20px; }
-#play-button, #replay-button { display: flex; justify-content: center; align-items: center; gap: 50px; width: 88%; margin: 0 auto; padding: 13px 20px; border: 3px solid var(--ink); border-radius: 0; color: var(--ink); background: #bce5c5; box-shadow: 4px 4px 0 var(--ink); font-family: "Courier New", monospace; font-size: 19px; font-weight: 900; letter-spacing: 3px; cursor: pointer; }
+#play-button, #replay-button { display: flex; justify-content: center; align-items: center; gap: 16px; width: 88%; margin: 0 auto; padding: 13px 20px; border: 3px solid var(--ink); border-radius: 0; color: var(--ink); background: #bce5c5; box-shadow: 4px 4px 0 var(--ink); font-family: "Courier New", monospace; font-size: 19px; font-weight: 900; letter-spacing: 3px; cursor: pointer; }
 #play-button:hover, #replay-button:hover { background: #d0efd1; transform: translateY(-2px); }
 #play-button:active, #replay-button:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
 #play-button:focus-visible, #replay-button:focus-visible, .brand:focus-visible { outline: 3px dashed #ad426c; outline-offset: 6px; }
+.main-menu-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
+#two-player-button, #menu-button { padding: 11px 16px; border: 3px solid var(--ink); background: #f7d8a9; box-shadow: 3px 3px 0 var(--ink); color: var(--ink); font: 900 14px "Courier New", monospace; letter-spacing: 1px; cursor: pointer; }
+#two-player-button:focus-visible, #menu-button:focus-visible { outline: 3px dashed #496d70; outline-offset: 4px; }
 .finish-card h2 { margin: 16px 0; color: #ad426c; font: bold clamp(20px, 4vw, 36px) "Courier New", monospace; }
 #replay-button { font-size: 14px; letter-spacing: 1px; }
 .start-hint { display: block; margin-top: 17px; font-size: 9px; letter-spacing: 1px; color: var(--muted); }

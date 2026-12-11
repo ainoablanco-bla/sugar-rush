@@ -1,315 +1,155 @@
 "use strict";
 
 (() => {
-  const canvas = document.querySelector("#game");
-  const ctx = canvas.getContext("2d");
-  const playButton = document.querySelector("#play-button");
-  const startScreen = document.querySelector("#start-screen");
-  const status = document.querySelector("#game-status");
-  const trackName = document.querySelector("#track-name");
-  const lapCounter = document.querySelector("#lap-counter");
-  const checkpointCounter = document.querySelector("#checkpoint-counter");
-  const roundCounter = document.querySelector("#round-counter");
-  const scoreCounter = document.querySelector("#score-counter");
-  const finishScreen = document.querySelector("#finish-screen");
-  const finishTitle = document.querySelector("#finish-title");
-  const finishSummary = document.querySelector("#finish-summary");
-  const finishHint = document.querySelector("#finish-hint");
-  const replayButton = document.querySelector("#replay-button");
-  const countdownScreen = document.querySelector("#countdown-screen");
-  const countdownRound = document.querySelector("#countdown-round");
-  const countdownTrack = document.querySelector("#countdown-track");
-  const countdownNumber = document.querySelector("#countdown-number");
-  const standings = document.querySelector("#standings");
-  const finalScore = document.querySelector("#final-score");
-  let championship = window.TinyRacersRace.createChampionship();
-  let track = window.TinyRacersTrack.createTrack(0);
-  let race = window.TinyRacersRace.create(track);
-
-  if (!ctx) {
-    status.textContent = "Canvas 2D no está disponible en este navegador.";
-    playButton.disabled = true;
-    return;
+  const $ = (id) => document.querySelector(`#${id}`);
+  const canvas = $("game"); const minimap = $("minimap"); let renderer; let previewRenderer; let rendererError = null;
+  try {
+    if (!window.TinyRacersRenderer3D?.create) throw new Error("No se ha cargado js/renderer3d.js");
+    renderer = window.TinyRacersRenderer3D.create(canvas, minimap);
+    previewRenderer = window.TinyRacersRenderer3D.create($("preview-canvas"));
+  } catch (error) {
+    rendererError = error; console.error("Tiny Racers: fallo al inicializar WebGL", error);
+    renderer = { available: false, render() {}, updateMinimap() {}, preview() {} }; previewRenderer = renderer;
   }
+  const playButton = $("play-button"); const twoButton = $("two-player-button");
+  const menuButton = $("menu-button"); const startScreen = $("start-screen");
+  const status = $("game-status"); const trackName = $("track-name");
+  const lapCounter = $("lap-counter"); const checkpointCounter = $("checkpoint-counter");
+  const roundCounter = $("round-counter"); const scoreCounter = $("score-counter");
+  const finishScreen = $("finish-screen"); const finishTitle = $("finish-title");
+  const finishSummary = $("finish-summary"); const replayButton = $("replay-button");
+  const countdownScreen = $("countdown-screen"); const countdownRound = $("countdown-round");
+  const countdownTrack = $("countdown-track"); const countdownNumber = $("countdown-number");
+  const standings = $("standings"); const onlineResults = $("online-results");
+  const modeLabel = $("mode-label"); const network = window.TinyRacersNetwork;
+  const networkPanel = $("network-panel"); const raceBar = document.querySelector(".race-bar");
+  function showRaceUi(visible) { if (minimap) minimap.hidden = !visible; if (raceBar) raceBar.hidden = !visible; }
+  if (rendererError || !renderer.available) {
+    const message = rendererError ? "No se pudo iniciar el motor 3D. Recarga con WebGL habilitado." : "Este navegador no tiene WebGL habilitado.";
+    console.error("Tiny Racers WebGL no disponible", rendererError || "WebGL ausente");
+    status.textContent = message; playButton.disabled = true; twoButton.disabled = true;
+  }
+  const carSelection = $("car-selection"); const carName = $("car-name"); const carDescription = $("car-description");
+  const carPrev = $("car-prev"); const carNext = $("car-next"); const carConfirm = $("car-confirm");
+  const cars = [
+    { id: "galleta", name: "Galleta", description: "Chasis crujiente y detalles de chocolate." },
+    { id: "gominola", name: "Gominola", description: "Carrocería redondeada y colores vivos." },
+    { id: "cupcake", name: "Cupcake", description: "Glaseado alto y decoración de repostería." },
+    { id: "baston", name: "Bastón de caramelo", description: "Franjas rojas y blancas y alerón dulce." },
+  ];
+  let selectedCar = 0; let selectionMode = "solo";
+  const physics = { acceleration: 100, braking: 150, friction: 45, maxSpeed: 115, maxReverse: 45, collisionHalfSize: 10, chocolateMaxSpeed: 38, steering: 2.6 };
+  const keys = new Set(); const controlKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]);
+  const kart = { x: 0, y: 0, angle: 0, speed: 0 };
+  let mode = "menu", playing = false, focused = true, previousTime = null, version = 0;
+  let seeds = [], circuitIndex = 0, track = window.TinyRacersTrack.createTrack(0), race = window.TinyRacersRace.create(track);
+  let countdown = 0, transitionUntil = 0, totalStart = 0, waitingServer = false, networkRoom = null, networkCircuitKey = null;
+  let lastObstacle = null, onChocolate = false, bots = [], finishOrder = [], localFinish = null;
+  const remoteKarts = new Map();
 
-  // Ajustes en píxeles por segundo y radianes por segundo.
-  const physics = {
-    acceleration: 100,
-    braking: 150,
-    friction: 45,
-    maxSpeed: 115,
-    maxReverse: 45,
-    collisionHalfSize: 10, // Radio de colisión de unos 14 px, ajustado al kart.
-    chocolateMaxSpeed: 38,
-    steering: 2.6,
-  };
-  const kart = { ...track.start, speed: 0 };
-  const keys = new Set();
-  const controlKeys = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"]);
-  let playing = false;
-  let previousTime = null;
-  let touchingBoundary = false;
-  let lastObstacle = null;
-  let roundHits = 0;
-  let onChocolate = false;
-  let countdownRemaining = 0;
-  let goRemaining = 0;
-  let windowFocused = true;
-
-  // Guardamos el paisaje y lo recalculamos solo al elegir un circuito.
-  const background = document.createElement("canvas");
-  background.width = track.width;
-  background.height = track.height;
-  track.draw(background.getContext("2d"));
-  ctx.imageSmoothingEnabled = false;
-
+  function randomSeeds() { return Array.from({ length: 3 }, () => Math.floor(Math.random() * 0x7fffffff) || 1); }
+  function makeTrack(index, seed = seeds[index]) {
+    const result = seed ? window.TinyRacersTrack.createRandomTrack(seed) : window.TinyRacersTrack.createTrack(index);
+    result.id = index; return result;
+  }
   function updateCounters() {
-    lapCounter.textContent = `VOLTES ${race.laps} / ${window.TinyRacersRace.totalLaps}`;
+    lapCounter.textContent = `Vuelta ${Math.min(3, circuitIndex + (race.finished ? 1 : 0))}/3`;
     const passed = race.nextGate === 0 ? 3 : race.nextGate - 1;
-    checkpointCounter.textContent = race.finished ? "¡3 VOLTES COMPLETADES!" : `CONTROLS ${passed} / 3`;
-    roundCounter.textContent = `RONDA ${championship.roundIndex + 1} / 3 · ${track.difficulty}`;
-    scoreCounter.textContent = `PUNTS ${championship.score}`;
-    updateStatus();
+    checkpointCounter.textContent = race.finished ? "Circuito completado" : `Controles ${passed}/3`;
+    roundCounter.textContent = `Vuelta ${Math.min(3, circuitIndex + 1)}/3 · ${track.difficulty}`;
+    scoreCounter.textContent = `Tiempo ${Math.max(0, (Date.now() - totalStart) / 1000).toFixed(1)} s`;
   }
-
-  function updateStatus() {
-    let message;
-    if (countdownRemaining > 0) message = "Prepara't per sortir";
-    else if (race.finished) message = championship.finished ? "¡Campeonat completat!" : "¡Ronda completada!";
-    else if (lastObstacle) message = lastObstacle.type === "candy" ? "¡Caramel! Gira o retrocedeix" : "¡Galeta! Gira o retrocedeix";
-    else if (onChocolate) message = "Xocolata: velocitat reduïda";
-    else message = race.nextGate === 0 ? "Creua la META seguint la fletxa" : `Segueix les flechas fins al control ${race.nextGate}`;
-    if (status.textContent !== message) status.textContent = message;
-  }
-
-  function drawKart() {
-    ctx.save();
-    ctx.translate(Math.round(kart.x), Math.round(kart.y));
-    ctx.rotate(kart.angle);
-
-    const block = (color, x, y, width, height) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, width, height);
-    };
-
-    // El morro apunta a la derecha cuando angle = 0.
-    block("#684d5e44", -8, -6, 20, 16);
-    block("#493b50", -7, -8, 5, 4);
-    block("#493b50", 4, -8, 5, 4);
-    block("#493b50", -7, 4, 5, 4);
-    block("#493b50", 4, 4, 5, 4);
-    block("#a94b73", -10, -6, 4, 12);
-    block("#e9769c", -7, -5, 17, 10);
-    block("#ffaec0", -5, -5, 13, 2);
-    block("#fff1d7", 4, -4, 4, 8);
-    block("#71506b", -4, -4, 6, 8);
-    block("#f4d683", -3, -3, 5, 6);
-    block("#fff0c6", -2, -3, 3, 2);
-    block("#a94b73", 9, -3, 2, 6);
-    ctx.restore();
-  }
-
+  function setStatus(message) { if (status.textContent !== message) status.textContent = message; }
   function render() {
-    ctx.drawImage(background, 0, 0);
-    track.drawGates(ctx, race.finished ? -1 : race.nextGate);
-    drawKart();
+    const sameBots = bots.filter((bot) => bot.circuitIndex === circuitIndex); const sameRemote = [...remoteKarts.values()].filter((rival) => rival.circuitIndex === circuitIndex);
+    const me = networkRoom?.players.find((p) => p.id === network.playerId); const rivals = [...sameBots, ...sameRemote];
+    renderer.render(track, kart, rivals, me?.carId || cars[selectedCar].id); renderer.updateMinimap(track, kart, rivals);
   }
-
-  function moveTowardsZero(value, amount) {
-    return Math.sign(value) * Math.max(0, Math.abs(value) - amount);
-  }
-
-  function update(dt) {
-    const forward = keys.has("KeyW") || keys.has("ArrowUp");
-    const backward = keys.has("KeyS") || keys.has("ArrowDown");
-    const left = keys.has("KeyA") || keys.has("ArrowLeft");
-    const right = keys.has("KeyD") || keys.has("ArrowRight");
-
-    if (forward !== backward) {
-      if (forward) {
-        kart.speed += physics.acceleration * dt;
-      } else {
-        // S primero frena; al mantenerla pulsada comienza la marcha atrás.
-        kart.speed -= (kart.speed > 0 ? physics.braking : physics.acceleration) * dt;
-      }
-    } else {
-      kart.speed = moveTowardsZero(kart.speed, physics.friction * dt);
-    }
-
+  function moveZero(value, amount) { return Math.sign(value) * Math.max(0, Math.abs(value) - amount); }
+  function drive(dt) {
+    const forward = keys.has("KeyW") || keys.has("ArrowUp"); const backward = keys.has("KeyS") || keys.has("ArrowDown");
+    const left = keys.has("KeyA") || keys.has("ArrowLeft"); const right = keys.has("KeyD") || keys.has("ArrowRight");
+    if (forward !== backward) kart.speed += (forward ? physics.acceleration : -(kart.speed > 0 ? physics.braking : physics.acceleration)) * dt;
+    else kart.speed = moveZero(kart.speed, physics.friction * dt);
     kart.speed = Math.max(-physics.maxReverse, Math.min(physics.maxSpeed, kart.speed));
-
-    // Contra un borde se permite girar incluso parado para poder salir.
-    // Al retroceder se mantiene el sentido inverso del giro.
-    const steering = Number(right) - Number(left);
-    const grip = touchingBoundary ? 1 : Math.min(Math.abs(kart.speed) / 40, 1);
-    const direction = Math.sign(kart.speed) || 1;
-    kart.angle += steering * physics.steering * grip * direction * dt;
-
-    const radius = physics.collisionHalfSize * Math.SQRT2;
-    // Se consulta también en reposo: el efecto refleja el contacto actual.
-    onChocolate = track.chocolateBetween(kart, kart, radius);
-    if (kart.speed !== 0) {
-      const previousPosition = { x: kart.x, y: kart.y };
-      let nextX = kart.x + Math.cos(kart.angle) * kart.speed * dt;
-      let nextY = kart.y + Math.sin(kart.angle) * kart.speed * dt;
-      const crossesChocolate = track.chocolateBetween(kart, { x: nextX, y: nextY }, radius);
-      if (onChocolate || crossesChocolate) {
-        kart.speed = Math.max(-physics.chocolateMaxSpeed, Math.min(physics.chocolateMaxSpeed, kart.speed));
-        nextX = kart.x + Math.cos(kart.angle) * kart.speed * dt;
-        nextY = kart.y + Math.sin(kart.angle) * kart.speed * dt;
-      }
-      const obstacle = track.solidBetween(kart, { x: nextX, y: nextY }, radius);
-      if (track.canPlaceKart(nextX, nextY, physics.collisionHalfSize) && !obstacle) {
-        kart.x = nextX;
-        kart.y = nextY;
-        onChocolate = track.chocolateBetween(kart, kart, radius);
-        touchingBoundary = false;
-        lastObstacle = null;
-        const previousGate = race.nextGate;
-        const previousLaps = race.laps;
-        race.update(previousPosition, kart);
-        if (previousGate !== race.nextGate || previousLaps !== race.laps) updateCounters();
-        if (race.finished) finishRace();
-      } else {
-        // Un contacto continuado cuenta como un único choque para la puntuación.
-        if (obstacle && obstacle !== lastObstacle) roundHits += 1;
-        lastObstacle = obstacle || null;
-        // Rechazar solo el desplazamiento: la posición sigue siendo válida.
-        kart.speed = 0;
-        touchingBoundary = true;
-      }
-    }
-    if (!race.finished) updateStatus();
+    const steering = Number(right) - Number(left); const grip = lastObstacle ? 1 : Math.min(Math.abs(kart.speed) / 40, 1);
+    kart.angle += steering * physics.steering * grip * (Math.sign(kart.speed) || 1) * dt;
+    const radius = physics.collisionHalfSize * Math.SQRT2; onChocolate = track.chocolateBetween(kart, kart, radius);
+    if (!kart.speed) return;
+    const from = { x: kart.x, y: kart.y }; let x = kart.x + Math.cos(kart.angle) * kart.speed * dt; let y = kart.y + Math.sin(kart.angle) * kart.speed * dt;
+    if (onChocolate || track.chocolateBetween(kart, { x, y }, radius)) { kart.speed = Math.max(-physics.chocolateMaxSpeed, Math.min(physics.chocolateMaxSpeed, kart.speed)); x = kart.x + Math.cos(kart.angle) * kart.speed * dt; y = kart.y + Math.sin(kart.angle) * kart.speed * dt; }
+    const obstacle = track.solidBetween(kart, { x, y }, radius);
+    if (!track.canPlaceKart(x, y, physics.collisionHalfSize) || obstacle) { kart.speed = 0; lastObstacle = obstacle || null; return; }
+    kart.x = x; kart.y = y; lastObstacle = null; race.update(from, kart);
+    if (race.finished) localCircuitComplete();
   }
-
-  function frame(time) {
-    // dt es el tiempo transcurrido en segundos. El límite evita saltos al volver a la pestaña.
-    const dt = previousTime === null ? 0 : Math.min((time - previousTime) / 1000, 0.05);
-    previousTime = time;
-    if (countdownRemaining > 0) {
-      // La cuenta se pausa al perder el foco; el kart no recibe física ni teclas.
-      if (windowFocused && !document.hidden && document.activeElement === canvas) updateCountdown(dt);
-    } else {
-      if (goRemaining > 0) {
-        goRemaining -= dt;
-        if (goRemaining <= 0) countdownScreen.hidden = true;
-      }
-      update(dt);
-    }
-    render();
-    if (playing) window.requestAnimationFrame(frame);
-  }
-
-  function updateCountdown(dt) {
-    countdownRemaining = Math.max(0, countdownRemaining - dt);
-    const label = countdownRemaining > 0 ? String(Math.ceil(countdownRemaining)) : "¡YA!";
-    if (countdownNumber.textContent !== label) countdownNumber.textContent = label;
-    if (countdownRemaining === 0) {
-      keys.clear();
-      goRemaining = 0.65;
-      updateStatus();
-    }
-  }
-
-  function startChampionship() {
-    if (playing) return;
-    championship = window.TinyRacersRace.createChampionship();
-    startRound();
-  }
-
-  function startRound() {
-    track = window.TinyRacersTrack.createTrack(championship.roundIndex);
-    race = window.TinyRacersRace.create(track);
-    Object.assign(kart, track.start, { speed: 0 });
-    touchingBoundary = false;
-    lastObstacle = null;
-    roundHits = 0;
-    onChocolate = false;
-    releaseControls();
-    countdownRemaining = 3;
-    goRemaining = 0;
-    countdownRound.textContent = `RONDA ${championship.roundIndex + 1} / 3`;
-    countdownTrack.textContent = track.name;
-    countdownNumber.textContent = "3";
-    countdownScreen.hidden = false;
-    standings.hidden = true;
-    for (let i = 0; i < 3; i += 1) {
-      document.querySelector(`#result-row-${i}`).hidden = true;
-      document.querySelector(`#result-track-${i}`).textContent = "";
-      document.querySelector(`#result-points-${i}`).textContent = "";
-    }
-    finalScore.textContent = "";
-    track.draw(background.getContext("2d"));
-    trackName.textContent = track.name.toUpperCase();
+  function startCircuit(index, networkStart) {
+    circuitIndex = index; track = makeTrack(index, networkStart?.seed || seeds[index]); race = window.TinyRacersRace.create(track);
+    Object.assign(kart, networkStart?.pose || track.start, { speed: 0 }); keys.clear(); previousTime = null; lastObstacle = null; onChocolate = false; waitingServer = false;
+    showRaceUi(true); trackName.textContent = track.name.toUpperCase(); countdownRound.textContent = `VUELTA ${index + 1}/3`; countdownTrack.textContent = track.name; countdownNumber.textContent = "3"; countdown = 3; countdownScreen.hidden = false; canvas.focus({ preventScroll: true });
     updateCounters();
-    playing = true;
-    startScreen.hidden = true;
-    finishScreen.hidden = true;
-    canvas.focus({ preventScroll: true });
-    window.requestAnimationFrame(frame);
   }
-
-  function finishRace() {
-    playing = false;
-    releaseControls();
-    championship.completeRound(roundHits);
-    countdownScreen.hidden = true;
-    updateCounters();
-    const points = championship.results[championship.roundIndex].points;
-    finishTitle.textContent = championship.finished ? "CLASSIFICACIÓ FINAL" : "RESULTATS DE RONDA";
-    finishSummary.textContent = `Ronda ${championship.roundIndex + 1}: +${points} punts · Total: ${championship.score}`;
-    replayButton.textContent = championship.finished ? "TORNAR A JUGAR" : "SEGÜENT RONDA";
-    finishHint.textContent = championship.finished ? "TRES CIRCUITS COMPLETATS" :
-      `PROPERA: ${window.TinyRacersTrack.createTrack(championship.roundIndex + 1).name.toUpperCase()}`;
-    championship.results.forEach((result, i) => {
-      document.querySelector(`#result-row-${i}`).hidden = false;
-      document.querySelector(`#result-track-${i}`).textContent = `${i + 1}. ${window.TinyRacersTrack.createTrack(i).name}`;
-      document.querySelector(`#result-points-${i}`).textContent = String(result.points);
-    });
-    standings.hidden = !championship.finished;
-    finalScore.textContent = String(championship.score);
-    finishScreen.hidden = false;
-    replayButton.focus({ preventScroll: true });
+  function localCircuitComplete() {
+    if (mode === "online") { waitingServer = true; keys.clear(); network.sendPosition(kart, race.laps, true); network.finishRound(0); setStatus("Circuito completado. Sincronizando la siguiente salida…"); return; }
+    if (finishOrder.indexOf("player") < 0 && circuitIndex === 2) { finishOrder.push("player"); localFinish = Date.now() - totalStart; }
+    if (circuitIndex < 2) { startCircuit(circuitIndex + 1); setStatus(`¡Vuelta ${circuitIndex}/3 completada! Nueva pista.`); }
+    else {
+      keys.clear(); finishScreen.hidden = false; onlineResults.hidden = false; finishTitle.textContent = "¡Has terminado!"; finishSummary.textContent = "Los bots siguen corriendo; la clasificación se actualizará al terminar."; onlineResults.textContent = finishOrder.map((id, i) => `${i + 1}. ${id === "player" ? "Tú" : id}`).join("\n"); setStatus("Has completado las tres vueltas. Esperando a los bots…");
+    }
   }
-
-  playButton.addEventListener("click", startChampionship);
-  replayButton.addEventListener("click", () => {
-    if (playing) return;
-    if (championship.finished) startChampionship();
-    else if (championship.nextRound()) startRound();
-  });
-
-  // Las teclas solo controlan el juego cuando el canvas tiene el foco.
-  window.addEventListener("keydown", (event) => {
-    if (!playing || document.activeElement !== canvas || !controlKeys.has(event.code)) return;
-    event.preventDefault();
-    if (countdownRemaining > 0) return;
-    keys.add(event.code);
-  });
-  window.addEventListener("keyup", (event) => {
-    keys.delete(event.code);
-    if (playing && document.activeElement === canvas && controlKeys.has(event.code)) event.preventDefault();
-  });
-
-  function releaseControls() {
-    keys.clear();
-    kart.speed = 0;
-    previousTime = null;
+  function completeLocal() {
+    playing = false; keys.clear(); showRaceUi(false); countdownScreen.hidden = true; finishScreen.hidden = false; standings.hidden = false; onlineResults.hidden = false;
+    const order = [...finishOrder]; for (const bot of bots.filter((b) => b.circuitIndex >= 3)) if (!order.includes(bot.id)) order.push(bot.id);
+    const names = { player: "Tú" }; bots.forEach((b) => { names[b.id] = b.name; });
+    finishTitle.textContent = order[0] === "player" ? "¡HAS GANADO!" : `${names[order[0]] || "Un bot"} gana`;
+    const pos = Math.max(1, order.indexOf("player") + 1); finishSummary.textContent = `Tu posición: ${pos}/${bots.length + 1} · Tiempo: ${(localFinish / 1000).toFixed(1)} s`;
+    onlineResults.textContent = order.map((id, i) => `${i + 1}. ${names[id] || id}`).join("\n"); replayButton.disabled = false; replayButton.textContent = "VOLVER A JUGAR"; menuButton.hidden = false; setStatus("Carrera terminada");
   }
-
-  canvas.addEventListener("blur", releaseControls);
-  window.addEventListener("blur", () => {
-    windowFocused = false;
-    releaseControls();
-  });
-  window.addEventListener("focus", () => {
-    windowFocused = true;
-    previousTime = null;
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) releaseControls();
-  });
-
-  trackName.textContent = track.name.toUpperCase();
-  render();
+  function updateBot(bot, dt) {
+    if (bot.circuitIndex >= 3) return;
+    bot.distance += bot.speed * bot.factor * dt; const currentTrack = makeTrack(bot.circuitIndex, seeds[bot.circuitIndex]);
+    const point = currentTrack.pointAt(bot.distance); const lateral = bot.offset; const next = { x: point.x - Math.sin(point.angle) * lateral, y: point.y + Math.cos(point.angle) * lateral, angle: point.angle, speed: bot.speed * bot.factor };
+    const from = { ...bot.pose }; bot.pose = next; bot.race.update(from, next);
+    if (bot.race.finished) { if (bot.circuitIndex === 2) { bot.circuitIndex = 3; finishOrder.push(bot.id); } else { bot.circuitIndex += 1; bot.distance = -28; bot.race = window.TinyRacersRace.create(makeTrack(bot.circuitIndex, seeds[bot.circuitIndex])); bot.pose = makeTrack(bot.circuitIndex, seeds[bot.circuitIndex]).start; } }
+  }
+  function updateBots(dt) { bots.forEach((bot) => updateBot(bot, dt)); if (localFinish && bots.every((bot) => bot.circuitIndex >= 3)) completeLocal(); }
+  function updateCountdown(dt) { countdown = Math.max(0, countdown - dt); countdownNumber.textContent = countdown ? String(Math.ceil(countdown)) : "¡YA!"; if (!countdown) { countdownScreen.hidden = true; keys.clear(); } }
+  function updateOnlineCountdown() { if (transitionUntil && Date.now() < transitionUntil) { countdownNumber.textContent = "¡YA!"; countdownScreen.hidden = false; keys.clear(); return; } transitionUntil = 0; const remaining = (networkRoom.startAt - network.serverNow()) / 1000; countdownNumber.textContent = remaining > 0 ? String(Math.min(3, Math.ceil(remaining))) : "¡YA!"; countdownScreen.hidden = remaining < -0.65; if (remaining <= 0) keys.clear(); }
+  function frame(time, currentVersion) {
+    if (!playing || currentVersion !== version) return; const dt = previousTime === null ? 0 : Math.min((time - previousTime) / 1000, 0.05); previousTime = time;
+    if (mode === "online") { updateOnlineCountdown(); if (!waitingServer && networkRoom.phase === "racing" && network.serverNow() >= networkRoom.startAt) { drive(dt); network.sendPosition(kart, race.laps); } else { keys.clear(); kart.speed = 0; } }
+    else if (countdown > 0) { if (focused && !document.hidden && document.activeElement === canvas) updateCountdown(dt); }
+    else { drive(dt); updateBots(dt); }
+    for (const remote of remoteKarts.values()) if (remote.target) { remote.x += (remote.target.x - remote.x) * Math.min(1, dt * 15); remote.y += (remote.target.y - remote.y) * Math.min(1, dt * 15); remote.angle += Math.atan2(Math.sin(remote.target.angle - remote.angle), Math.cos(remote.target.angle - remote.angle)) * Math.min(1, dt * 15); }
+    updateCounters(); render(); window.requestAnimationFrame((next) => frame(next, currentVersion));
+  }
+  function beginSolo() {
+    mode = "solo"; networkPanel.hidden = true; carSelection.hidden = true; modeLabel.textContent = "1 JUGADOR · 3 BOTS"; seeds = randomSeeds(); bots = [0, 1, 2].map((i) => ({ id: `B${i + 1}`, name: `Bot ${i + 1}`, carId: cars[(i + 1) % cars.length].id, circuitIndex: 0, distance: -28 - i * 18, offset: (i - 1) * 13, speed: 78 + i * 8, factor: 0.93 + i * 0.05, pose: makeTrack(0, seeds[0]).start, race: window.TinyRacersRace.create(makeTrack(0, seeds[0])) }));
+    finishOrder = []; localFinish = null; totalStart = Date.now(); startCircuit(0); playing = true; startScreen.hidden = true; finishScreen.hidden = true; const currentVersion = ++version; window.requestAnimationFrame((time) => frame(time, currentVersion));
+  }
+  function startOnlineCircuit(room, me) { const index = me.circuitIndex || 0; startCircuit(index, { seed: room.trackSeeds[index], pose: me.spawn || me.pose }); if (index > 0) transitionUntil = Date.now() + 700; }
+  function showOnlineFinal(room) { playing = false; showRaceUi(false); finishScreen.hidden = false; countdownScreen.hidden = true; standings.hidden = false; onlineResults.hidden = false; const ranking = [...room.players].sort((a, b) => (a.finishTime || Infinity) - (b.finishTime || Infinity) || b.circuitIndex - a.circuitIndex || a.id.localeCompare(b.id)); const me = ranking.find((p) => p.id === network.playerId); finishTitle.textContent = ranking[0]?.id === network.playerId ? "¡HAS GANADO!" : `${ranking[0]?.name || "Otro piloto"} gana`; finishSummary.textContent = `Tu posición: ${ranking.indexOf(me) + 1}/${ranking.length}`; onlineResults.textContent = ranking.map((p, i) => `${i + 1}. ${p.name} (${p.id}) · ${p.finished ? "finalizado" : "no finalizado"}`).join("\n"); replayButton.disabled = false; replayButton.textContent = "VOLVER A JUGAR"; menuButton.hidden = false; }
+  function receiveRoom(room) {
+    const previous = networkRoom; networkRoom = room; const me = room.players.find((p) => p.id === network.playerId); if (!me) return;
+    mode = "online"; modeLabel.textContent = `2 JUGADORES · SALA ${room.code}`;
+    if (room.phase === "lobby") { playing = false; showRaceUi(false); startScreen.hidden = false; finishScreen.hidden = true; networkPanel.hidden = false; setStatus("Sala de espera: el anfitrión inicia la carrera."); render(); return; }
+    if (room.phase === "finished") { showOnlineFinal(room); return; }
+    carSelection.hidden = true;
+    const key = `${room.matchId}:${me.circuitIndex}`; if (key !== networkCircuitKey) { networkCircuitKey = key; startOnlineCircuit(room, me); playing = true; startScreen.hidden = true; finishScreen.hidden = true; const currentVersion = ++version; window.requestAnimationFrame((time) => frame(time, currentVersion)); }
+    const same = new Set(); for (const player of room.players) { if (player.id === network.playerId || !player.pose || player.circuitIndex !== me.circuitIndex) continue; same.add(player.id); const old = remoteKarts.get(player.id); if (old) { old.target = player.pose; old.circuitIndex = player.circuitIndex; old.carId = player.carId; } else remoteKarts.set(player.id, { ...player.pose, target: player.pose, circuitIndex: player.circuitIndex, carId: player.carId || "galleta", color: player.color, name: player.name, id: player.id }); }
+    for (const id of remoteKarts.keys()) if (!same.has(id)) remoteKarts.delete(id);
+  }
+  function refreshSelection() { const car = cars[selectedCar]; carName.textContent = car.name; carDescription.textContent = car.description; previewRenderer.preview(car.id); }
+  function openSelection(nextMode) { selectionMode = nextMode; showRaceUi(false); carSelection.hidden = false; startScreen.hidden = true; if (nextMode === "online") networkPanel.hidden = false; refreshSelection(); }
+  playButton.addEventListener("click", () => openSelection("solo"));
+  twoButton?.addEventListener("click", () => openSelection("online"));
+  carPrev?.addEventListener("click", () => { selectedCar = (selectedCar + cars.length - 1) % cars.length; refreshSelection(); });
+  carNext?.addEventListener("click", () => { selectedCar = (selectedCar + 1) % cars.length; refreshSelection(); });
+  carConfirm?.addEventListener("click", () => { window.TinyRacersSelectedCar = cars[selectedCar].id; carSelection.hidden = true; if (selectionMode === "solo") beginSolo(); else setStatus("Crea una sala o únete con su código. El coche elegido aparecerá en carrera."); });
+  replayButton.addEventListener("click", () => { if (mode === "online") network.start(); else beginSolo(); }); menuButton?.addEventListener("click", () => { playing = false; ++version; network?.leave(); networkRoom = null; mode = "menu"; showRaceUi(false); finishScreen.hidden = true; carSelection.hidden = true; startScreen.hidden = false; networkPanel.hidden = true; modeLabel.textContent = "MENÚ PRINCIPAL"; });
+  window.addEventListener("keydown", (event) => { if (playing && document.activeElement === canvas && controlKeys.has(event.code)) { event.preventDefault(); if (!countdown) keys.add(event.code); } });
+  window.addEventListener("keyup", (event) => { keys.delete(event.code); if (playing && controlKeys.has(event.code)) event.preventDefault(); });
+  window.addEventListener("blur", () => { focused = false; keys.clear(); }); window.addEventListener("focus", () => { focused = true; }); document.addEventListener("visibilitychange", () => { if (document.hidden) keys.clear(); });
+  network?.on("state", receiveRoom); network?.on("correction", (message) => { if (networkRoom && message.roundIndex === (networkRoom.players.find((p) => p.id === network.playerId)?.circuitIndex ?? 0)) Object.assign(kart, message.pose, { speed: 0 }); }); network?.on("disconnect", () => { networkRoom = null; playing = false; startScreen.hidden = false; finishScreen.hidden = true; mode = "menu"; setStatus("Conexión perdida. Puedes volver al menú o jugar con bots."); });
+  if (networkPanel) networkPanel.hidden = true; if (carSelection) carSelection.hidden = true; showRaceUi(false); standings.hidden = true; finishScreen.hidden = true; render();
 })();

@@ -303,3 +303,240 @@ No se ha creado un commit ni se ha publicado el proyecto.
 ### Primer paso de la próxima sesión
 
 Abrir README.md y esta entrada; comprobar `git status`, ejecutar `node tests/phase2.cjs` y realizar una partida en navegador para establecer la referencia manual. Después revisar los cuatro pendientes anteriores y acordar el alcance del multijugador antes de modificar el juego. El punto de partida sigue siendo el campeonato local probado mediante simulación; no se debe dar por hecho que existe juego en red, generación compartida o gestión multijugador del ganador.
+
+## Multijugador básico por WebSockets · 25 de noviembre de 2026
+
+### Contexto recuperado y alcance
+
+Se leyeron el código y el diario desde el estado guardado en GitHub. La rama `main` estaba limpia. No había servidor, dependencias npm, salas ni transporte de red: solo campeonato local y pruebas con DOM/Canvas simulado. Se conservan circuitos, obstáculos, reglas de vuelta, puntuación, estética y textos en catalán.
+
+El encargo actual prioriza crear una sala, conectar dos ordenadores y conducir juntos con cuenta atrás compartida y mensajes de desconexión. La generación aleatoria compartida y la validación del ganador siguen pendientes de otra fase.
+
+### Decisiones e implementación
+
+- Nuevo `server.js`: un servidor HTTP de Node y WebSockets mediante `ws`, sin Express ni Socket.IO. Publica la página y solo sus archivos de cliente; no publica `.env`, `.git`, código del servidor ni dependencias. Escucha en `0.0.0.0`, puerto 3000 por defecto; `PORT` permite cambiarlo.
+- Nuevos `package.json` y `package-lock.json`: `npm start` arranca y `npm test` ejecuta regresión local y pruebas de red. Única dependencia: `ws` 8.23.0, instalada y fijada en el lockfile. Node 22 o superior. Se consultaron los ejemplos oficiales de ws: https://github.com/websockets/ws.
+- La primera descarga de npm fue bloqueada por el modo restringido sin caché; se completó con autorización de red. El ejecutor de pruebas Node también requirió autorización porque el entorno bloquea sus procesos secundarios con EPERM. Esto no implica que el usuario deba cambiar las políticas de su terminal para ejecutar los comandos normales.
+- El servidor mantiene las salas y su estado en memoria: código de cinco caracteres, creador, hasta cuatro participantes, identificadores y colores, fase, ronda, hora de inicio, posiciones, vueltas comunicadas, resultados y puntos. Se permiten nombres de 1–20 caracteres sin login; los identificadores distinguen nombres repetidos.
+- Solo el creador puede iniciar con al menos dos jugadores, continuar después de que todos terminen o reiniciar tras la tercera ronda. Se impiden entradas a partidas ya empezadas y se aíslan las salas. El creador pasa a ser el primer participante restante si se desconecta.
+- Cada ronda usa la geometría existente por índice 0/1/2. Las salidas se distribuyen en una cuadrícula de dos columnas, sin solapar los karts ni tocar obstáculos. `track.js` expone la misma geometría al navegador y Node, evitando duplicarla.
+- Nuevo `js/network.js`: WebSocket nativo del navegador, mensajes JSON, ping/pong para estimar el desfase de reloj, envío de posiciones hasta 20 veces por segundo y límites de cola. El cliente usa `startAt` del servidor para la cuenta atrás. En red no se pausa la cuenta común cuando un participante pierde foco; sí se limpia su entrada y se comunica velocidad cero.
+- Nuevo `js/lobby.js` y panel de sala: crear/entrar con nombre y código, participantes con ID y color, indicación de creador, botón de inicio habilitado según permisos y mínimo de jugadores, salida y avisos visibles. Los nombres se insertan como texto, sin HTML.
+- `game.js` reutiliza la física y colisiones existentes del kart propio y dibuja los demás con interpolación de posiciones y orientación. Cada kart muestra ID/nombre y un color propio. No se añade colisión entre jugadores.
+- El servidor comprueba formato, tamaño, fase, ronda, movimiento básico y carretera/obstáculos; si rechaza una posición, corrige el cliente hacia la última aceptada. No se presenta esto como un sistema antitrampas ni como validación de vueltas o ganador.
+- El cliente sigue calculando sus vueltas y comunica su llegada y choques. El servidor guarda puntos provisionales y espera a los demás antes de avanzar. Los resultados de red muestran participantes sin declarar un ganador; la clasificación individual anterior sigue disponible en modo solo.
+- Se rechazan mensajes de otra ronda o partida mediante `roundIndex` y `matchId`, evitando que mensajes anteriores muevan karts después de un reinicio.
+- Desconexiones: se avisa con nombre/ID, se retira el kart y se limpia una sala vacía. Con menos de dos jugadores durante una partida se vuelve a la espera; un nuevo inicio reinicia el campeonato. Con dos o más restantes se continúa y se espera solo a esos participantes. No hay recuperación automática de identidad ni reentrada en mitad de una carrera.
+- El servidor tiene latidos WebSocket para conexiones interrumpidas; el cliente comprueba respuestas de aplicación y cancela localmente si el servidor no responde, en aproximadamente 20 segundos, incluso si todavía no llegó un cierre TCP. Reiniciar el servidor pierde las salas en memoria.
+- El modo individual se conserva mediante JUGAR SOL; también puede usarse desde `file://`. Las salas requieren la URL del servidor Node, no Live Server ni el servidor estático de Python.
+- README.md recoge comandos exactos para PowerShell, conexión de dos equipos por IP, puertos/firewall, reglas y límites. No se modificó el firewall, no se creó un commit ni se subieron estos cambios automáticamente.
+
+### Pruebas automáticas realizadas
+
+- Comprobaciones de sintaxis en servidor y scripts de cliente: correctas.
+- Regresión `tests/phase2.cjs`: todos los grupos pasaron, manteniendo geometría, obstáculos, vueltas, puntos internos, cuenta atrás local, resultados y reinicio.
+- `npm.cmd test`: regresión local y pruebas de red completadas correctamente. Las pruebas de red finales son siete casos de `node:test`, con servidor HTTP/WebSocket y clientes reales en puertos locales, cerrados al terminar.
+- Salas: creación, código normalizado, nombre vacío rechazado, identificadores/colores distintos, mínimo de dos, límite de cuatro, creador autorizado y rechazo a otro jugador, aislamiento entre salas y entradas tardías rechazadas.
+- Estado compartido: ambos clientes reciben exactamente el mismo inicio, no se aceptan movimientos durante la cuenta, se retransmiten posiciones válidas y se rechazan coordenadas desproporcionadas con corrección. Los mensajes viejos no terminan una ronda nueva.
+- Campeonato: tres rondas distintas por índice, salidas válidas y distintas, puntos provisionales acumulados, llegada duplicada sin nuevos puntos, espera al otro participante, continuación solo por el creador, final tras tres rondas y reinicio con puntuación cero.
+- Integración real de `network.js` y `game.js` con DOM/Canvas simulado: dos clientes conectan por sockets reales, esperan una cuenta de tres segundos, permanecen quietos antes de salir y luego conducen con W/flecha arriba. Ambos reciben y dibujan dos karts con nombres y posiciones diferentes. Se verifica que perder foco en uno no pausa la cuenta del otro y que las correcciones del servidor se aplican al kart.
+- Para probar la llegada en esa integración se prepara el estado con dos vueltas y pasos completados, se conduce hasta meta y se comprueba el botón exclusivo del creador, resultados compartidos y siguiente circuito con progreso reiniciado y puntos conservados. Esto no equivale a conducir tres rondas completas con teclado ni valida el ganador.
+- Integración de `lobby.js` con DOM simulado: formulario de creación y unión, lista de dos participantes, ID/colores, permisos del botón, inicio y aviso visible con el nombre de quien sale.
+- Desconexiones: cierre abrupto de clientes, cambio de creador, vuelta a la espera al quedar uno, borrado de sala vacía, cierre del servidor que desbloquea el modo local y timeout de latido con reloj controlado. No se simula un corte físico del router.
+- HTTP: archivos del cliente con 200, rutas privadas con 404, identificadores HTML únicos y coincidencia con los selectores usados por el juego y la sala.
+- `git diff --check`: sin errores de espacios. Dependencias y caché de npm quedan ignoradas mediante `node_modules/` y `.tmp/`.
+
+### Pendiente en navegador y entre ordenadores físicos
+
+- Abrir dos navegadores en equipos diferentes de la misma red, comprobar acceso a la IPv4 y puerto del servidor y, si hace falta, autorizar Node en el firewall para redes privadas. No se ha probado una conexión LAN entre dos máquinas reales.
+- Revisar visualmente formularios, lista de espera, colores/etiquetas de los karts, resultados y adaptación a móvil/ventana pequeña. Las pruebas no renderizan el CSS en un navegador real.
+- Comparar cuenta atrás y suavidad de movimiento bajo Wi-Fi real, retardo y posibles pérdidas; comprobar recuperación del foco y teclas. La interpolación suaviza muestras, pero no elimina la latencia.
+- Jugar las tres carreras completas con obstáculos, validar manualmente cambios de ronda y reinicio en ambos equipos y comprobar consola y recursos.
+- Cerrar pestañas, desconectar físicamente un equipo o detener el servidor y contrastar los avisos y tiempos de detección. Comprobar navegador/soporte WebSocket y accesibilidad con Tab/Enter.
+
+### Próximo paso acordado
+
+Mantener como base este multijugador de salas y conducción compartida. Quedan para un encargo posterior la generación aleatoria compartida y la validación en el servidor del recorrido, llegadas, puntuación y ganador. Las llegadas actuales proceden del cliente y no permiten afirmar un ganador competitivo fiable.
+
+## Fase 04 · 8 de diciembre de 2026 · Integración solicitada
+
+Se pidió completar Tiny Racers con solitario, salas sin login, multijugador real, circuitos aleatorios compartidos, resultados, endpoint y documentación, manteniendo dulces, obstáculos y campeonato de tres rondas. Se leyó el proyecto y este diario antes de editar.
+
+### Decisiones y cambios
+
+- `createRandomTrack(seed)` genera una geometría cerrada determinista con variación de radios, curvas y obstáculos. El servidor crea tres semillas por campeonato y las publica; el navegador reconstruye el mismo mapa.
+- El servidor mantiene un validador de progreso por jugador, que solo acepta movimiento válido, zonas internas en orden y metas hacia delante. La llegada se acepta tras tres vueltas. Se añadió un límite de tres minutos por ronda y clasificación determinista por puntos e identificador.
+- Se añadió `GET /api/matches/:id`, con error 404 claro para partidas desconocidas y resultados en memoria durante la vida del proceso.
+- El alias vacío se transforma en `Jugador N`; los ID siguen siendo independientes del color. Se añadió `docs/presentacion.md`.
+
+### Verificación de esta fase
+
+- `node --check server.js`, `node --check js/network.js` y `node --check js/game.js`: sintaxis correcta.
+- Comprobación Node de 19 semillas aleatorias: todas produjeron salida colocable y seis obstáculos.Modifica Tiny Racers sobre el código existente y completa estos cambios:
+
+1. PANTALLA INICIAL
+- Mostrar dos opciones principales: “1 jugador” y “2 jugadores”.
+- “1 jugador” inicia una partida contra 3 bots.
+- “2 jugadores” abre las opciones de crear sala o unirse con código, manteniendo el multijugador desde dos ordenadores.
+- No añadir login.
+
+2. SOLITARIO CONTRA BOTS
+- Los bots deben conducir por el circuito, completar vueltas y competir de verdad.
+- Deben seguir el trazado y reaccionar a los obstáculos, con velocidades algo distintas para que la carrera resulte entretenida.
+- Aplicarles las mismas reglas de carretera, colisiones y validación de vueltas que al jugador.
+- Identificar claramente al jugador y a los bots.
+
+3. ESTILO EN 2D
+- Mantener Canvas 2D y reforzar la vista desde arriba, con karts, carretera y obstáculos claramente reconocibles.
+- Conservar la estética pixel art de dulces y galletas.
+- Si ya está en 2D, mejorar su aspecto y legibilidad sin cambiar de tecnología.
+
+4. UNA CARRERA DE TRES VUELTAS
+- Sustituir el campeonato de tres rondas por UNA carrera de tres vueltas.
+- Cada vuelta debe transcurrir en un circuito diferente generado aleatoriamente.
+- Mostrar “Vuelta 1/3”, “Vuelta 2/3” y “Vuelta 3/3”.
+- Al completar la primera vuelta, pasar al segundo circuito; al completar la segunda, pasar al tercero.
+- Al terminar la tercera, finalizar la participación del corredor y registrar su tiempo y posición.
+- Eliminar las pantallas de puntos y resultados intermedios entre rondas.
+
+5. TRANSICIÓN ENTRE CIRCUITOS
+- Generar los tres circuitos al empezar y usar la misma secuencia para todos los corredores.
+- Cada corredor cambia de circuito cuando completa su propia vuelta. No trasladar a los demás antes de que terminen la suya.
+- Recolocar al corredor en la salida del siguiente circuito, orientado correctamente y sin colisiones.
+- Mostrar únicamente los rivales que estén en el mismo circuito que el jugador local.
+- Mantener una clasificación global basada primero en vueltas completadas y después en progreso validado dentro del circuito.
+- Hacer la transición breve y clara, sin reiniciar el tiempo total de carrera.
+- Actualizar también la ruta de los bots al cambiar de circuito.
+
+6. FINAL Y MULTIJUGADOR
+- Gana quien complete primero las tres vueltas válidas.
+- Mostrar al ganador, la posición del jugador y la clasificación.
+- Permitir que los demás terminen con un límite de espera razonable; marcar como no finalizados a quienes no lleguen.
+- Añadir “Volver a jugar” y “Menú principal”.
+- En multijugador, el servidor controla los circuitos compartidos, progreso, cambios de vuelta y resultado. Ambos clientes deben ver el mismo ganador.
+- Conservar la gestión de desconexiones y actualizar el endpoint de resultados al nuevo formato.
+
+Reutiliza lo que funciona y elimina o adapta la lógica antigua de rondas para que no interfiera. Actualiza README, diario y pruebas.
+
+Comprueba solitario con bots, cambios de circuito individuales, clasificación entre corredores en distintas vueltas, final tras tres vueltas y multijugador con dos clientes. Actualiza las pruebas antiguas que ya no correspondan y distingue las pruebas reales en navegador de las simuladas.
+
+Implementa todos los cambios y al terminar indica cómo arrancar el juego y cualquier limitación pendiente.Modifica Tiny Racers sobre el código existente y completa estos cambios:
+
+1. PANTALLA INICIAL
+- Mostrar dos opciones principales: “1 jugador” y “2 jugadores”.
+- “1 jugador” inicia una partida contra 3 bots.
+- “2 jugadores” abre las opciones de crear sala o unirse con código, manteniendo el multijugador desde dos ordenadores.
+- No añadir login.
+
+2. SOLITARIO CONTRA BOTS
+- Los bots deben conducir por el circuito, completar vueltas y competir de verdad.
+- Deben seguir el trazado y reaccionar a los obstáculos, con velocidades algo distintas para que la carrera resulte entretenida.
+- Aplicarles las mismas reglas de carretera, colisiones y validación de vueltas que al jugador.
+- Identificar claramente al jugador y a los bots.
+
+3. ESTILO EN 2D
+- Mantener Canvas 2D y reforzar la vista desde arriba, con karts, carretera y obstáculos claramente reconocibles.
+- Conservar la estética pixel art de dulces y galletas.
+- Si ya está en 2D, mejorar su aspecto y legibilidad sin cambiar de tecnología.
+
+4. UNA CARRERA DE TRES VUELTAS
+- Sustituir el campeonato de tres rondas por UNA carrera de tres vueltas.
+- Cada vuelta debe transcurrir en un circuito diferente generado aleatoriamente.
+- Mostrar “Vuelta 1/3”, “Vuelta 2/3” y “Vuelta 3/3”.
+- Al completar la primera vuelta, pasar al segundo circuito; al completar la segunda, pasar al tercero.
+- Al terminar la tercera, finalizar la participación del corredor y registrar su tiempo y posición.
+- Eliminar las pantallas de puntos y resultados intermedios entre rondas.
+
+5. TRANSICIÓN ENTRE CIRCUITOS
+- Generar los tres circuitos al empezar y usar la misma secuencia para todos los corredores.
+- Cada corredor cambia de circuito cuando completa su propia vuelta. No trasladar a los demás antes de que terminen la suya.
+- Recolocar al corredor en la salida del siguiente circuito, orientado correctamente y sin colisiones.
+- Mostrar únicamente los rivales que estén en el mismo circuito que el jugador local.
+- Mantener una clasificación global basada primero en vueltas completadas y después en progreso validado dentro del circuito.
+- Hacer la transición breve y clara, sin reiniciar el tiempo total de carrera.
+- Actualizar también la ruta de los bots al cambiar de circuito.
+
+6. FINAL Y MULTIJUGADOR
+- Gana quien complete primero las tres vueltas válidas.
+- Mostrar al ganador, la posición del jugador y la clasificación.
+- Permitir que los demás terminen con un límite de espera razonable; marcar como no finalizados a quienes no lleguen.
+- Añadir “Volver a jugar” y “Menú principal”.
+- En multijugador, el servidor controla los circuitos compartidos, progreso, cambios de vuelta y resultado. Ambos clientes deben ver el mismo ganador.
+- Conservar la gestión de desconexiones y actualizar el endpoint de resultados al nuevo formato.
+
+Reutiliza lo que funciona y elimina o adapta la lógica antigua de rondas para que no interfiera. Actualiza README, diario y pruebas.
+
+Comprueba solitario con bots, cambios de circuito individuales, clasificación entre corredores en distintas vueltas, final tras tres vueltas y multijugador con dos clientes. Actualiza las pruebas antiguas que ya no correspondan y distingue las pruebas reales en navegador de las simuladas.
+
+Implementa todos los cambios y al terminar indica cómo arrancar el juego y cualquier limitación pendiente.  - `git diff --check`: sin errores de espacios; Git solo mostró avisos normales de conversión LF/CRLF.
+- Se abrió `http://localhost:3000` en el navegador integrado: la pantalla inicial mostró el objetivo, el modo solitario cargó una pista con nombre `PISTA SORPRESA`, y una sala creada sin alias mostró `Jugador 1` y un código. Esta fue una comprobación visual puntual, no una prueba LAN física.
+- La batería heredada `tests/phase2.cjs` conserva las pruebas de geometría fija y reglas locales. La prueba completa de WebSocket debe repetirse con los supuestos actualizados a semillas y validación autoritativa.
+
+### Pendiente real
+
+No se ha podido confirmar desde este entorno una partida visual completa en dos ordenadores físicos de la misma red, ni firewall, latencia Wi-Fi, cierre físico de red o lector de pantalla. Se explica cómo comprobarlo en el README; no se presenta como realizado.
+
+## Fase 05 · 8 de diciembre de 2026 · Carrera única con bots
+
+### Petición y decisiones
+
+Se pidió sustituir el campeonato de rondas por una carrera única de tres vueltas, usando un circuito aleatorio distinto en cada vuelta. También se pidió añadir las opciones iniciales de 1 y 2 jugadores, tres bots, transiciones individuales, clasificación global y ganador compartido en red.
+
+### Cambios realizados
+
+- `js/race.js` ahora valida una vuelta por circuito; completar la meta deja el circuito terminado y el corredor puede cambiar al siguiente.
+- `js/game.js` genera tres semillas al comenzar el modo solitario, crea tres bots con rutas por `pointAt`, velocidades distintas e identificadores `B1`–`B3`, y filtra los rivales por circuito. El tiempo total no se reinicia al cambiar de pista.
+- `server.js` conserva las tres semillas por sala y mantiene `circuitIndex` separado por participante. Un mensaje `finish` solo cambia de circuito si el validador del servidor ya ha completado la vuelta; no acepta una victoria declarada por el cliente.
+- `index.html` ofrece `1 JUGADOR` y `2 JUGADORES`; las tablas de puntos intermedios quedan fuera del flujo y se muestra una clasificación final con ganador, posición y no finalizados.
+- Las pruebas antiguas de campeonato por puntos se sustituyeron por pruebas de generación, una vuelta por circuito, bots, semillas compartidas, salidas, aislamiento y rechazo de una llegada no validada.
+
+### Pruebas realizadas
+
+- `npm.cmd test`: correcto; pruebas locales y dos pruebas de servidor WebSocket pasaron.
+- Se comprobó en navegador integrado que aparecen las dos opciones, que 2 jugadores muestra sala/código y que 1 jugador inicia una pista aleatoria con el texto `1 JUGADOR · 3 BOTS`.
+- Se comprobó con dos clientes WebSocket simulados que comparten tres semillas, salidas distintas, alias automático y endpoint de partida.
+
+### Limitaciones pendientes
+
+No se ha completado una partida manual de tres vueltas con teclado ni una prueba física entre dos ordenadores. Tampoco se ha probado todavía pérdida real de Wi-Fi o firewall. Las simulaciones de Canvas y WebSocket no sustituyen esas comprobaciones.
+
+## Corrección de bloqueo de interfaz · 8 de diciembre de 2026
+
+### Reproducción
+
+Se abrió el servidor en el navegador integrado y se recargó la pestaña compartida. En una ejecución anterior, `renderer3d.js` no estaba incluido en la lista de archivos HTTP del servidor: `game.js` lanzaba `TypeError` al evaluar `TinyRacersRenderer3D.create`, por lo que ningún botón posterior podía registrarse. Además, tras confirmar el coche el foco permanecía en el botón; el contador local solo avanzaba cuando el canvas tenía foco, dejando la cuenta atrás detenida.
+
+### Correcciones
+
+- `server.js` ahora sirve `js/renderer3d.js`.
+- `game.js` registra la inicialización WebGL dentro de `try/catch`, escribe el error técnico con `console.error`, muestra un mensaje comprensible y desactiva los botones si WebGL o el módulo no están disponibles.
+- Al iniciar cada circuito se hace foco explícito en el canvas, permitiendo que la cuenta atrás avance después de confirmar el coche.
+- El minimapa y la barra de indicadores se ocultan en menú, selección y sala de espera; se muestran al comenzar la cuenta atrás/carrera y se actualizan con el circuito real.
+
+### Verificación real
+
+- Navegador integrado: menú → 1 jugador → selección; se cambió de Galleta a Gominola, se confirmó y se verificó que el menú desaparece, aparece la cuenta atrás, el foco pasa al canvas y después la cuenta queda oculta.
+- Navegador integrado: menú → 2 jugadores → selección → confirmar → crear sala; la sala mostró código y participante. Un segundo navegador se unió con el código y se vieron ambos participantes.
+- Se comprobó mediante evaluación del navegador que `WebGL` está disponible, que `#minimap.hidden` y `.race-bar.hidden` son `true` en menú y `false` durante la carrera.
+- `npm.cmd test`, `node --check` y `git diff --check` pasaron después del cambio.
+- No se ha completado una carrera manual de tres vueltas ni una prueba física entre dos ordenadores; sigue siendo una limitación documentada.
+
+## Fase 06 · 8 de diciembre de 2026 · Conversión a karting 3D
+
+### Petición y decisiones
+
+Se pidió concretar Tiny Racers como un juego 3D de karts con cámara de persecución, selección de cuatro vehículos, minimapa y el mismo flujo de carrera y salas sin login. El proyecto no tenía Three.js instalado. Para evitar una CDN y conservar la geometría compartida, se implementó un renderer WebGL nativo en `js/renderer3d.js`.
+
+### Cambios
+
+- La carretera, bordes, obstáculos y karts se convierten en volúmenes 3D con shaders mínimos, cámara en tercera persona y seguimiento orientado al avance del kart.
+- Se añadió selección 3D de Galleta, Gominola, Cupcake y Bastón de caramelo. Los modelos usan formas y decoraciones distintas, con prestaciones iguales. `carId` viaja en las salas y se dibuja en los dos clientes.
+- Se añadió minimapa fijo en canvas 2D: trazado real, contraste oscuro, meta, orientación del jugador y rivales del mismo circuito.
+- Se conservaron las colisiones y reglas de `track.js`/`race.js`; el cambio es de presentación y selección, no de tecnología de red ni de autenticación.
+- Se actualizaron el arnés de pruebas, el menú y la documentación. No se usaron comandos destructivos ni se hizo push.
+
+### Pruebas reales y simuladas
+
+- `npm.cmd test` pasó: reglas aleatorias, bots iniciados, dos clientes WebSocket, semillas, vehículos comunicados, aislamiento y endpoint.
+- En navegador integrado se comprobó menú, selección 3D de Galleta, arranque de carrera aleatoria, cámara WebGL, minimapa y estado accesible; no aparecieron errores de consola tras servir `renderer3d.js`.
+- La prueba de una carrera completa con tres vueltas manejada con teclado y la prueba entre dos ordenadores físicos quedan pendientes. No se presentan como realizadas.

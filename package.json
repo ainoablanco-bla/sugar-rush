@@ -1,0 +1,16 @@
+{
+  "name": "tiny-racers",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Karts de dulces con salas WebSocket para la red local",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/phase2.cjs && node tests/multiplayer.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "ws": "8.23.0"
+  }
+}
