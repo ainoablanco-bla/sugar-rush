@@ -665,3 +665,23 @@ Les curses de navegador descrites són automatitzades, no partides manuals d'una
 ### Comprovacions pendents
 
 Les curses de navegador descrites són automatitzades, no conducció manual d'una persona. Queden pendents una LAN física entre dispositius, altres navegadors, Wi-Fi real i lector de pantalla. El saldo local no es comparteix entre dispositius; aquesta és la persistència prevista, sense login.
+
+## Augment de velocitat · 14 de desembre de 2026
+
+- Velocitat màxima de 145 a **174 unitats/s (+20 %)** i acceleració de 100 a **115 unitats/s² (+15 %)**, al mòdul de física compartit pel jugador, bots i servidor.
+- Frenada de 200 a 240 unitats/s² i gir de 2,5 a 2,75 radians/s. Els bots augmenten un 20 % les velocitats objectiu, miren més lluny i anticipen obstacles i revolts segons la velocitat. La maniobra de marxa enrere per sortir d'un contacte consumeix temps de simulació.
+- La xocolata passa de 48 a 57,6 unitats/s per conservar la proporció respecte a la carretera. La comprovació del segment frena també en entrar al bassal. La marxa enrere conserva el límit de 48. Les vores continuen aturant el kart; la versió de partida no permetia conducció exterior amb un límit propi.
+- Solitari i servidor utilitzen el mateix acumulador de temps i passos fixos de 25 ms. El temps sobrant es conserva, independentment dels fotogrames o dels intervals del servidor. A màxima velocitat es recorren 4,35 unitats per pas; es mantenen col·lisions contínues, controls ordenats i validació de meta.
+
+### Verificació
+
+- `npm.cmd test`: **31 proves superades**, incloent quatre proves noves de velocitat i determinisme. Comprovació de sintaxi dels scripts modificats i `git diff --check` correctes.
+- Es comproven acceleració, màxima, frenada, límit i entrada a xocolata, sortida del bassal i aturada a la vora als cinc circuits.
+- A 174 unitats/s, tots els sòlids dels cinc circuits aturen el kart fins i tot en un contacte entre dos extrems lliures del moviment. Els recorreguts de validació de controls registren exactament tres voltes i la meta a màxima velocitat als cinc circuits.
+- Els mateixos mòduls carregats com a client i com a servidor produeixen posicions, velocitats, voltes, controls i recuperacions idèntics a 20, 30, 60, 120 i 144 FPS i amb intervals irregulars.
+- **60 bots** completen tres voltes en quinze variants dels cinc circuits, sense cap contacte amb vores o obstacles ni recuperació per bloqueig. En la comparació amb la física anterior, el temps mitjà de cursa baixa un 14,6 % a Galetes, 13,7 % a Xocolata, 13,6 % a Llaminadures, 13,8 % al Port i 14,0 % al Bosc. Les dades locals són a `.tmp/speed-baseline.json` i `.tmp/speed-updated.json`.
+- Sales de dos o quatre clients WebSocket completen tres voltes als **cinc circuits**, amb mapa, classificació, temps, guanyador i premi coherents entre clients i endpoint. El temps de simulació de les proves està accelerat i els sockets són locals.
+- `npm.cmd run test:browser`: seleccions, variants, sortida, controls, Canvas 2D, minimapa, sala de quatre, cinquena persona rebutjada i abandonament, sense errors de consola o recursos.
+- `npm.cmd run test:browser:full`: dues curses completes amb teclat automatitzat en Chrome, victòria en **62,47 s** i quarta posició amb sortida retardada en **82,53 s**. Tres voltes, arribada única, immobilitat després de meta, reinici i saldo correctes. També supera la cursa multijugador de dos contextos, confirmació del premi, missatges repetits, recàrrega i moviment reduït.
+
+Les comprovacions de navegador són automatitzades amb Chrome local. La conducció manual i una LAN física entre dispositius continuen pendents.

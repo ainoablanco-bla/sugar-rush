@@ -49,10 +49,15 @@ test("xocolata, col·lisions i separació fan servir la mateixa física",()=>{
 test("els bots completen tres voltes amb física real en variants dels cinc ambients",()=>{
   for(const e of C.environments)for(const seed of [1,73,158380]){
     const t=T.createTrack(e.id,seed),bots=[1,2,3,4].map((number)=>P.createRunner(t,{number,bot:true}));
-    for(let i=1;i<=9600&&!bots.every((r)=>r.race.finished);i++)P.step(t,bots,.025,i*.025);
+    let blocked=0;
+    for(let i=1;i<=9600&&!bots.every((r)=>r.race.finished);i++){
+      P.step(t,bots,P.settings.fixedStep,i*P.settings.fixedStep);
+      blocked+=bots.filter((r)=>r.blocked).length;
+    }
     assert(bots.every((r)=>r.race.finished),e.id+" "+seed+" "+JSON.stringify(bots.map((r)=>[r.race.laps,r.race.nextPass,r.pose])));
     assert(bots.every((r)=>r.recoveries===0),"Cap recuperació per saltar-se el recorregut.");
-    assert(bots.every((r)=>r.race.finishTime>60));
+    assert.equal(blocked,0,e.id+" "+seed+": cap xoc amb vores ni obstacles.");
+    assert(bots.every((r)=>r.race.finishTime>t.length*3/P.settings.maxSpeed));
   }
 });
 test("la recuperació torna a un punt segur sense guanyar progrés",()=>{

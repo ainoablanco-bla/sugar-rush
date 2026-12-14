@@ -109,7 +109,7 @@ function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScal
         if(room.players.size<2){error("Calen almenys dues persones per començar.");return;}
         if(![...room.players.values()].every((p)=>p.ready)){error("Tothom ha de prémer «Estic a punt» abans de començar.");return;}
         room.track=tracks.createTrack(room.trackChoice.environment,room.trackChoice.seed);room.matchId=randomUUID();room.elapsed=0;room.startAt=Date.now()+countdownMs;
-        room.runners=[...room.players.values()].map((p)=>physics.createRunner(room.track,p));room.phase="countdown";publish(room);
+        room.runners=[...room.players.values()].map((p)=>physics.createRunner(room.track,p));room.simulation=physics.createSimulation(room.track,room.runners);room.phase="countdown";publish(room);
       }else if(m.type==="input"){
         if(room.phase!=="racing"||m.matchId!==room.matchId)return;
         if(!Number.isFinite(m.throttle)||!Number.isFinite(m.steer)||Math.abs(m.throttle)>1||Math.abs(m.steer)>1)return;
@@ -127,8 +127,7 @@ function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScal
       if(room.phase==="countdown"&&now>=room.startAt)room.phase="racing";
       if(room.phase==="racing"){
         for(const p of room.players.values())if(now-p.lastInputAt>500){const r=room.runners.find((r)=>r.id===p.id);if(r)r.input={throttle:0,steer:0};}
-        let remaining=dt*timeScale;
-        while(remaining>1e-8){const step=Math.min(.025,remaining);room.elapsed+=step;physics.step(room.track,room.runners,step,room.elapsed);remaining-=step;}
+        room.elapsed=room.simulation.advance(dt*timeScale);
         maybeFinish(room);
       }
       if(["countdown","racing"].includes(room.phase))publish(room);

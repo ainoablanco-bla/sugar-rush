@@ -10,7 +10,8 @@
         if (this.finished) return;
         const movement = Math.hypot(to.x - from.x, to.y - from.y);
         if (!Number.isFinite(movement) || movement < 1e-8) return;
-        // Real physics moves at most 3.625 units per substep. Reject teleports.
+        // At 174 units/s, a 25 ms physics step moves at most 4.35 units.
+        // Larger displacements are rejected as teleports.
         if (movement > 8) return;
         const fromRoad = lastPose && lastPose.x === from.x && lastPose.y === from.y ? lastRoad : track.nearest(from);
         const toRoad = track.nearest(to);

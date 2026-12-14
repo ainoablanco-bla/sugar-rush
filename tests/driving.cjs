@@ -1,7 +1,7 @@
 "use strict";
 // This driver uses only ordinary keyboard events and read-only diagnostics.
 // It follows a wide racing line that reproduced the missed checkpoint bug.
-function keyboardDriver({delay=0,lane=-36,speed=135}={}) {
+function keyboardDriver({delay=0,lane=-36,speed=162}={}) {
   return `(()=>{
     const initial=TinyRacersApp.getState(),track=TinyRacersTrack.createTrack(initial.trackChoice.environment,initial.trackChoice.seed);
     let duty=0,held=new Set(),previous=track.nearest(initial.runners[0].pose).along,wraps=0,wasFinished=false;
@@ -22,7 +22,7 @@ function keyboardDriver({delay=0,lane=-36,speed=135}={}) {
         const ahead=(obstacle.distance-near.along+track.length)%track.length;
         if(ahead<160||ahead>track.length-50){offset=-Math.sign(obstacle.offset)*32;break;}
       }
-      const target=track.pointAt(near.along+50,offset),error=TinyRacersPhysics.angleDiff(Math.atan2(target.y-me.pose.y,target.x-me.pose.x),me.pose.angle),steer=Math.max(-1,Math.min(1,error*1.9)),next=new Set([me.pose.speed>${speed}?"KeyS":"KeyW"]);
+      const target=track.pointAt(near.along+60,offset),error=TinyRacersPhysics.angleDiff(Math.atan2(target.y-me.pose.y,target.x-me.pose.x),me.pose.angle),steer=Math.max(-1,Math.min(1,error*1.9)),next=new Set([me.pose.speed>${speed}?"KeyS":"KeyW"]);
       duty+=Math.abs(steer);if(duty>=1){duty--;next.add(steer>0?"KeyD":"KeyA");}
       for(const code of held)if(!next.has(code))window.dispatchEvent(new KeyboardEvent("keyup",{code,bubbles:true}));
       for(const code of next)if(!held.has(code))window.dispatchEvent(new KeyboardEvent("keydown",{code,bubbles:true}));

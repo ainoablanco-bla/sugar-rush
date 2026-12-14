@@ -58,11 +58,11 @@ test("desconnexió de l'amfitrió: nou amfitrió i cursa sense bloqueig",async(t
   assert.equal(b.room.result.reward,null);
   b.send({type:"rematch"});await until(()=>b.room.phase==="lobby");assert.equal(b.room.players.length,1);assert.equal(b.room.players[0].ready,false);
 });
-for(const count of [2,4]) test(count+" clients completen tres voltes autoritatives i comparteixen guanyador i temps",async(t)=>{
+for(const [environment,count] of [["galetes",2],["xocolata",4],["llaminadures",2],["port",2],["bosc",4]]) test(environment+": "+count+" clients completen tres voltes autoritatives i comparteixen guanyador i temps",async(t)=>{
   const f=await fixture(t,{countdownMs:20,timeScale:10}),all=await Promise.all(Array.from({length:count},()=>f.client()));
   all[0].send({type:"create",name:"Pilot 1"});await until(()=>all[0].room);const code=all[0].room.code;
   for(let i=1;i<count;i++){all[i].send({type:"join",code,name:"Pilot "+(i+1)});await until(()=>all[i].room);}
-  all[0].send({type:"track",environment:count===2?"port":"bosc",seed:73});await until(()=>all.every(c=>c.room.trackChoice.seed===73));
+  all[0].send({type:"track",environment,seed:73});await until(()=>all.every(c=>c.room.trackChoice.seed===73));
   for(let i=0;i<count;i++){all[i].send({type:"selection",characterId:C.characters[i].id,carId:C.cars[i].id});all[i].send({type:"ready",ready:true});}
   await until(()=>all[0].room.players.every((p)=>p.ready));all[0].send({type:"start"});await until(()=>all[0].room.phase==="racing");
   const choice=all[0].room.trackChoice,track=T.createTrack(choice.environment,choice.seed);
@@ -72,7 +72,7 @@ for(const count of [2,4]) test(count+" clients completen tres voltes autoritativ
   await until(()=>all.every((c)=>c.room?.phase==="finished"),25000);clearInterval(timer);
   const canonical=all[0].room.result;
   assert(canonical.standings.every((r)=>r.race.laps===3),"Tots han de completar tres voltes reals.");
-  assert(canonical.standings.every((r)=>r.time>60));
+  assert(canonical.standings.every((r)=>r.time>track.length*3/P.settings.maxSpeed));
   for(const c of all){assert.deepEqual(c.room.result,canonical);assert.deepEqual(c.room.trackChoice,choice);}
   const stored=await fetch(f.base+"/api/matches/"+canonical.id).then((r)=>r.json());assert.deepEqual(stored,canonical);
   assert.equal(canonical.winner,canonical.standings[0].id);

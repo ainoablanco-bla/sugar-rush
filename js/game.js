@@ -5,6 +5,7 @@
   let screen="home",mode="solo",selectionStep=0,characterId=C.characters[0].id,carId=C.cars[0].id,environment=C.environments[0].id,seed=newSeed();
   let selectedTrack=null,track=null,runners=[],displayRunners=[],localId="J1",phase="menu",elapsed=0,countdown=3,firstFinishAt=null,matchId=null,room=null;
   let previousTime=null,focused=true,lastInput=0,preview=null,renderer=null,lastLegend="",previewTime=0;
+  let simulation=null;
   const keys=new Set(),controlKeys=new Set(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowLeft","ArrowDown","ArrowRight"]);
   let localStorageAccess=null;try{localStorageAccess=window.localStorage;}catch{}
   const wallet=window.TinyRacersWallet.create(localStorageAccess,navigator.locks);
@@ -52,6 +53,7 @@
   function startSolo(){
     mode="solo";track=T.createTrack(environment,seed);matchId=newRaceId();renderedResultId=null;elapsed=0;countdown=3;phase="countdown";firstFinishAt=null;localId="J1";lastLegend="";previousTime=null;keys.clear();$("arrival-notice").hidden=true;$("results-body").replaceChildren();
     runners=[P.createRunner(track,{id:localId,number:1,name:"Tu",characterId,carId}),...[2,3,4].map((number)=>P.createRunner(track,{id:`B${number-1}`,number,name:`Pilot automàtic ${number-1}`,bot:true,characterId:C.characters[(C.characters.findIndex((c)=>c.id===characterId)+number-1)%4].id,carId:C.cars[(C.cars.findIndex((c)=>c.id===carId)+number-1)%4].id}))];
+    simulation=P.createSimulation(track,runners);
     displayRunners=runners;show("race");$("game").focus({preventScroll:true});$("race-track").textContent=track.name;tell("");$("race-status").textContent="Tres voltes al mateix circuit. Prepara't per sortir.";
   }
   const input=()=>runners.find((r)=>r.id===localId)?.race.finished?{throttle:0,steer:0}:({throttle:Number(keys.has("KeyW")||keys.has("ArrowUp"))-Number(keys.has("KeyS")||keys.has("ArrowDown")),steer:Number(keys.has("KeyD")||keys.has("ArrowRight"))-Number(keys.has("KeyA")||keys.has("ArrowLeft"))});
@@ -126,7 +128,7 @@
         if(phase==="countdown"){countdown=Math.max(0,countdown-dt);if(countdown===0){phase="racing";keys.clear();$("race-status").textContent="Som-hi! Segueix el circuit i completa tres voltes.";}}
         else if(phase==="racing"){
           runners[0].input=input();
-          let remaining=dt;while(remaining>1e-8){const step=Math.min(.025,remaining);elapsed+=step;P.step(track,runners,step,elapsed);remaining-=step;}
+          elapsed=simulation.advance(dt);
           if(!firstFinishAt&&runners.some((r)=>r.race.finished))firstFinishAt=elapsed;
           if(runners.every((r)=>r.race.finished)||elapsed>=240||firstFinishAt&&elapsed-firstFinishAt>35)results(localResult());
         }

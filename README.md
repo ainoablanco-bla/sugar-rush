@@ -94,6 +94,10 @@ El generador valida la parrilla, el pas al voltant dels sòlids, un radi interio
 
 Hi ha bassals de xocolata que limiten la velocitat només mentre s'hi passa, i galetes i caramels sòlids. Es pot girar en contacte i retrocedir per separar-se'n. La física es calcula en passos de com a màxim 25 ms per evitar travessar obstacles entre fotogrames.
 
+La velocitat màxima és **174 unitats/s (+20 %)** i l'acceleració, **115 unitats/s² (+15 %)**. La frenada passa a 240 unitats/s² i el gir a 2,75 radians/s. La xocolata limita a 57,6 unitats/s, conservant la proporció anterior respecte a la carretera; la marxa enrere continua limitada a 48. Les vores de la carretera continuen aturant el kart: no hi ha conducció exterior amb un límit de velocitat propi.
+
+Solitari i servidor executen la mateixa simulació amb passos fixos de **25 ms** i acumulen el temps sobrant entre fotogrames. Un pas a màxima velocitat recorre 4,35 unitats; les col·lisions comproven tot el segment, també en entrar a la xocolata. Els bots anticipen abans els obstacles i els revolts, amb més distància de mirada i velocitat objectiu ajustada al revolt.
+
 Els tres pilots automàtics fan servir el mateix accelerador, fre, gir, límits de carretera, xocolata, col·lisions i validador de voltes que el jugador. Anticipen els revolts amb punts del traçat, regulen la velocitat i trien un desplaçament lateral per esquivar els obstacles. No s'actualitzen directament a una posició avançada del circuit. La recuperació per bloqueig retorna al darrer punt segur ja assolit i no modifica voltes ni punts de pas.
 
 Els karts no xoquen entre ells; sí que comparteixen les col·lisions amb el circuit i els obstacles.
@@ -133,7 +137,7 @@ npm.cmd run test:browser
 npm.cmd run test:browser:full
 ```
 
-`npm.cmd test` executa **24 proves**: deu de lògica i carretera, tres d'arribada, sis de monedes i cinc de servidor. Inclou l'amplada física, col·lisions i un avançament, 150 variants sense solapaments, seleccions, arribada i reinici. Quatre bots completen tres voltes en quinze variants dels cinc ambients. Es verifiquen premi únic, derrota, abandonament, recàrrega, missatges repetits, falta de confirmació, pestanyes concurrents i error d'emmagatzematge. Sales amb **dos clients a Port de Caramel i quatre al Bosc de Cotó de Sucre** completen curses, comparen resultats i confirmen el premi només al guanyador. Els sockets són reals; el temps de simulació dels servidors de prova s'accelera.
+`npm.cmd test` executa **31 proves**: deu de lògica i carretera, quatre de velocitat i passos fixos, tres d'arribada, sis de monedes i vuit de servidor. Inclou l'amplada física, col·lisions i un avançament, 150 variants sense solapaments, seleccions, arribada i reinici. Quatre bots completen tres voltes en quinze variants dels cinc ambients, sense col·lisions ni recuperacions. Es comproven obstacles, controls i meta a 174 unitats/s, i resultats idèntics entre client i servidor a 20, 30, 60, 120 i 144 FPS i amb intervals irregulars. Es verifiquen premi únic, derrota, abandonament, recàrrega, missatges repetits, falta de confirmació, pestanyes concurrents i error d'emmagatzematge. Sales amb **dos o quatre clients als cinc circuits** completen curses, comparen resultats i confirmen el premi només al guanyador. Els sockets són reals; el temps de simulació dels servidors de prova s'accelera.
 
 Les proves de navegador utilitzen Chrome o Edge reals en mode sense finestra amb un perfil separat sota `.tmp/`. Necessiten un navegador ja instal·lat; si no es troba al camí habitual, configura `BROWSER_PATH`. No descarreguen navegadors ni afegeixen dependències.
 
