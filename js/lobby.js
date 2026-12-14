@@ -5,7 +5,7 @@ window.TinyRacersLobby=(()=>{
   function options(select,items){for(const item of items){const option=document.createElement("option");option.value=item.id;option.textContent=item.name;select.append(option);}}
   function init(){
     options($("lobby-character"),C.characters);options($("lobby-car"),C.cars);options($("lobby-environment"),C.environments);
-    try{preview=window.TinyRacersRenderer3D.create($("lobby-preview"));}catch{}
+    try{preview=window.TinyRacersRenderer2D.create($("lobby-preview"));}catch{}
     const select=()=>N.selection($("lobby-character").value,$("lobby-car").value);
     $("lobby-character").addEventListener("change",select);$("lobby-car").addEventListener("change",select);
     $("ready-button").addEventListener("click",()=>{const me=current?.players.find((p)=>p.id===N.playerId);if(me)N.ready(!me.ready);});
@@ -38,7 +38,7 @@ window.TinyRacersLobby=(()=>{
     $("lobby-track-name").textContent=C.getEnvironment(room.trackChoice.environment).name;
     $("lobby-variant-label").textContent=`Variant ${room.trackChoice.seed} · Mateix traçat per a tothom`;
     track=window.TinyRacersTrack.createTrack(room.trackChoice.environment,room.trackChoice.seed);
-    window.TinyRacersRenderer3D.map($("lobby-map"),track);
+    window.TinyRacersRenderer2D.map($("lobby-map"),track);
     $("start-room").hidden=!host;$("start-room").disabled=room.players.length<2||!room.players.every((p)=>p.ready);
     $("start-reason").textContent=room.players.length<2?"Espera almenys una altra persona.":!room.players.every((p)=>p.ready)?"Cal que tothom estigui a punt.":host?"Tot preparat. Pots iniciar la cursa.":"Tot preparat. L'amfitrió iniciarà la cursa.";
   }

@@ -13,7 +13,10 @@ async function run(){
     let state=await a.evaluate("TinyRacersApp.getState()");assert.equal(state.characterId,"ona");assert.equal(state.carId,"basto");
     await a.screenshot("browser-selections");await a.click("selection-back");
     assert.equal(await a.evaluate("document.querySelector('#character-options [aria-pressed=true]').dataset.choice"),"ona");await a.click("selection-next");await a.click("selection-next");
-    for(const env of ["galetes","xocolata","llaminadures"]){await a.evaluate(`document.querySelector('[data-choice=${env}]').click()`);assert.equal(await a.evaluate("TinyRacersApp.getState().environment"),env);}
+    assert.equal(await a.evaluate("document.querySelectorAll('#environment-options button').length"),5);
+    for(const env of ["galetes","xocolata","llaminadures","port","bosc"]){await a.evaluate(`document.querySelector('[data-choice=${env}]').click()`);assert.equal(await a.evaluate("TinyRacersApp.getState().environment"),env);await a.screenshot("circuit-"+env);}
+    await a.evaluate(`(()=>{const sheet=document.createElement('div');sheet.id='test-contact-sheet';sheet.style.cssText='position:fixed;inset:0;z-index:9999;background:#fff5e8;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:12px;padding:20px';for(const env of TinyRacersCatalog.environments){const card=document.createElement('div'),label=document.createElement('p'),canvas=document.createElement('canvas');canvas.width=360;canvas.height=290;label.textContent=env.name;card.append(label,canvas);sheet.append(card);TinyRacersRenderer2D.map(canvas,TinyRacersTrack.createTrack(env.id,1));}document.body.append(sheet);})()`);
+    await a.screenshot("circuits-cinc");await a.evaluate("document.getElementById('test-contact-sheet').remove()");
     const oldSeed=await a.evaluate("TinyRacersApp.getState().seed");await a.click("variant-button");assert.notEqual(await a.evaluate("TinyRacersApp.getState().seed"),oldSeed);await a.screenshot("browser-track");
     await a.click("selection-next");await a.waitFor("TinyRacersApp.getState().phase==='countdown'");
     const grid=await a.evaluate("TinyRacersApp.getState().runners.map(r=>r.pose)");
@@ -27,40 +30,13 @@ async function run(){
     const realMarkers=await a.evaluate(`(()=>{
       const state=TinyRacersApp.getState(),track=TinyRacersTrack.createTrack(state.trackChoice.environment,state.trackChoice.seed),canvas=document.createElement("canvas");canvas.width=290;canvas.height=220;
       const ctx=canvas.getContext("2d"),arcs=[],original=ctx.arc.bind(ctx);ctx.arc=(...args)=>{arcs.push(args);return original(...args);};
-      TinyRacersRenderer3D.map(canvas,track,state.runners,state.localId);
+      TinyRacersRenderer2D.map(canvas,track,state.runners,state.localId);
       const scale=Math.min(260/track.width,188/track.height),ox=(290-track.width*scale)/2,oy=(220-track.height*scale)/2;
       return state.runners.every(r=>arcs.some(([x,y])=>Math.abs(x-(ox+r.pose.x*scale))<.01&&Math.abs(y-(oy+r.pose.y*scale))<.01));
     })()`);
     assert(realMarkers,"El minimapa ha de dibuixar cada posició real, fins i tot amb etiquetes separades.");await a.screenshot("browser-race");
-    console.log("OK Chrome real: menú, seleccions independents, variants, sortida, conducció, WebGL i minimapa.");
-    if(process.argv.includes("--full-race")){
-      await a.evaluate(`(()=>{
-        const state=TinyRacersApp.getState(),track=TinyRacersTrack.createTrack(state.trackChoice.environment,state.trackChoice.seed);
-        let duty=0,held=new Set(),control={blocked:false,escape:0};
-        function drive(){
-          const state=TinyRacersApp.getState();
-          if(state.screen!=="race"){for(const code of held)window.dispatchEvent(new KeyboardEvent("keyup",{code,bubbles:true}));return;}
-          if(state.phase==="racing"){
-            const me=state.runners.find(r=>r.id===state.localId),command=TinyRacersPhysics.botInput(track,{...me,...control}),next=new Set();
-            if(command.throttle>.1)next.add("KeyW");else if(command.throttle<-.1)next.add("KeyS");
-            duty+=Math.abs(command.steer);
-            if(duty>=1){duty-=1;next.add(command.steer>0?"KeyD":"KeyA");}
-            for(const code of held)if(!next.has(code))window.dispatchEvent(new KeyboardEvent("keyup",{code,bubbles:true}));
-            for(const code of next)if(!held.has(code))window.dispatchEvent(new KeyboardEvent("keydown",{code,bubbles:true}));
-            held=next;
-          }
-          requestAnimationFrame(drive);
-        }document.getElementById("game").focus();requestAnimationFrame(drive);
-      })()`);
-      for(let elapsed=0;elapsed<210;elapsed+=10){
-        await delay(10000);const progress=await a.evaluate("TinyRacersApp.getState()");console.log("Chrome cursa:",JSON.stringify({elapsed:progress.elapsed,phase:progress.phase,laps:progress.runners.map(r=>r.race.laps)}));if(progress.screen==="results")break;
-      }
-      await a.waitFor("TinyRacersApp.getState().screen==='results'");
-      const final=await a.evaluate("TinyRacersApp.getState()");
-      assert(final.runners.every((r)=>r.race.laps===3),"El jugador amb controls de teclat i els tres bots han de completar la cursa.");
-      await a.screenshot("browser-results");console.log("OK Chrome real: cursa completa de tres voltes amb controls de teclat automatitzats.");
-      await a.click("results-menu");
-    }else await a.click("race-menu");
+    console.log("OK Chrome real: menú, seleccions independents, variants, sortida, conducció, Canvas 2D i minimapa.");
+    await a.click("race-menu");
     await a.click("group-button");await a.evaluate("document.getElementById('player-name').value='Núria'");await a.click("create-room");await a.waitFor("TinyRacersApp.getState().screen==='lobby'");
     const code=await a.evaluate("document.getElementById('room-code').textContent");
     for(const name of ["Berta","Clàudia","Dídac"]){const p=await browser.page(base);pages.push(p);await p.click("group-button");await p.evaluate(`document.getElementById('player-name').value=${JSON.stringify(name)};document.getElementById('join-code').value=${JSON.stringify(code)}`);await p.click("join-room");await p.waitFor("TinyRacersApp.getState().screen==='lobby'");}
@@ -81,6 +57,12 @@ async function run(){
     for(const p of pages){assert.deepEqual(p.errors,[]);assert.deepEqual(p.failedRequests,[]);}
     console.log("OK Chrome real: quatre pàgines, preparació, cinquena rebutjada, canvi de selecció, circuit compartit i quatre karts al minimapa. Sense errors de consola o recursos.");
     await a.click("race-menu");await pages[1].waitFor("TinyRacersNetwork.room.hostId===TinyRacersNetwork.playerId");
+    for(const env of ["port","bosc"]){
+      await a.click("solo-button");await a.click("selection-next");await a.click("selection-next");await a.evaluate(`document.querySelector('[data-choice=${env}]').click()`);await a.click("selection-next");
+      await a.waitFor("TinyRacersApp.getState().phase==='racing'",5000);await a.screenshot("scena-"+env);await a.click("race-menu");
+    }
+    assert.equal(await a.evaluate("TinyRacersWallet.create(localStorage).balance().balance"),0);
+    assert.deepEqual(a.errors,[]);console.log("OK Chrome real: decoració dels dos ambients nous i curses abandonades sense monedes.");
   }finally{if(browser)await browser.close();await game.close();}
 }
 run().catch((error)=>{console.error(error);process.exitCode=1;});

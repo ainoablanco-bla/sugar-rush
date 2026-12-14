@@ -12,7 +12,8 @@
   <script src="js/track.js" defer></script>
   <script src="js/race.js" defer></script>
   <script src="js/physics.js" defer></script>
-  <script src="js/renderer3d.js" defer></script>
+  <script src="js/wallet.js" defer></script>
+  <script src="js/renderer2d.js" defer></script>
   <script src="js/network.js" defer></script>
   <script src="js/lobby.js" defer></script>
   <script src="js/game.js" defer></script>
@@ -27,6 +28,7 @@
         <p class="eyebrow">POC ASFALT. MOLT DE SUCRE.</p>
         <h1 id="home-title">La cursa més<br><em>dolça de totes.</em></h1>
         <p class="lead">Quatre pilots, tres voltes i un món de galetes.<br>El proper revolt té gust d'aventura.</p>
+        <p id="menu-balance" class="coin-balance">Saldo: 0 monedes</p>
         <div class="actions"><button id="solo-button" class="primary">Juga en solitari <span aria-hidden="true">→</span></button><button id="group-button">Juga en grup <span aria-hidden="true">◆</span></button></div>
         <p class="small">Tria personatge, cotxe i circuit. Sense comptes ni contrasenyes.</p>
       </section>
@@ -35,7 +37,7 @@
         <div class="panel-top"><p id="selection-step" class="eyebrow">EL TEU PILOT · 1 / 3</p><button id="selection-back" class="quiet">← Enrere</button></div>
         <h2 id="selection-title" tabindex="-1">Tria el personatge</h2>
         <div class="selection-layout">
-          <div class="preview-wrap"><canvas id="selection-preview" width="640" height="420" aria-label="Previsualització 3D del personatge i el cotxe"></canvas><canvas id="track-preview" width="640" height="420" aria-label="Vista prèvia real del traçat" hidden></canvas><p id="selection-description"></p></div>
+          <div class="preview-wrap"><canvas id="selection-preview" width="640" height="420" aria-label="Previsualització 2D del personatge i el cotxe"></canvas><canvas id="track-preview" width="640" height="420" aria-label="Vista prèvia real del traçat" hidden></canvas><p id="selection-description"></p></div>
           <div>
             <div id="character-options" class="choices" aria-label="Personatges"></div>
             <div id="car-options" class="choices" aria-label="Cotxes" hidden></div>
@@ -60,19 +62,20 @@
         <p id="host-label"></p>
         <ol id="participants" class="participants" aria-label="Participants i estat de preparació"></ol>
         <div class="lobby-layout">
-          <div class="inset"><h3>El teu pilot</h3><canvas id="lobby-preview" width="480" height="300" aria-label="Previsualització 3D de les teves seleccions"></canvas><label class="field">Personatge<select id="lobby-character"></select></label><label class="field">Cotxe<select id="lobby-car"></select></label><button id="ready-button" class="primary wide" aria-pressed="false">Estic a punt</button></div>
+          <div class="inset"><h3>El teu pilot</h3><canvas id="lobby-preview" width="480" height="300" aria-label="Previsualització 2D de les teves seleccions"></canvas><label class="field">Personatge<select id="lobby-character"></select></label><label class="field">Cotxe<select id="lobby-car"></select></label><button id="ready-button" class="primary wide" aria-pressed="false">Estic a punt</button></div>
           <div class="inset"><h3 id="lobby-track-name">Circuit compartit</h3><canvas id="lobby-map" width="480" height="300" aria-label="Vista prèvia del circuit compartit"></canvas><label class="field">Ambient<select id="lobby-environment"></select></label><button id="lobby-variant">Genera una altra variant</button><p id="lobby-variant-label" class="small"></p><p id="track-permission" class="small"></p></div>
         </div>
         <p class="small">Si canvies de personatge o cotxe, torna a confirmar. Un canvi de circuit demana la confirmació de tothom.</p>
         <button id="start-room" class="primary">Inicia la cursa</button><p id="start-reason" class="small"></p>
       </section>
 
-      <section id="race-screen" class="race-shell" aria-label="Cursa 3D" hidden>
+      <section id="race-screen" class="race-shell" aria-label="Cursa 2D" hidden>
         <div class="race-heading"><strong id="race-track"></strong><button id="race-menu" class="quiet">Menú principal</button></div>
         <div class="race-hud" aria-label="Indicadors de cursa"><span>Posició <strong id="position-counter">1 / 4</strong></span><span>Volta <strong id="lap-counter">1 / 3</strong></span><span>Temps <strong id="time-counter">0,0 s</strong></span></div>
         <div class="game-stage">
-          <canvas id="game" width="1152" height="720" tabindex="0" aria-label="Cursa en 3D. W o fletxa amunt per accelerar, S o avall per frenar i retrocedir, A i D o esquerra i dreta per girar." aria-describedby="controls">El navegador necessita WebGL per dibuixar la cursa.</canvas>
+          <canvas id="game" width="1152" height="720" tabindex="0" aria-label="Cursa vista des de dalt. W o fletxa amunt per accelerar, S o avall per frenar i retrocedir, A i D o esquerra i dreta per girar." aria-describedby="controls">El navegador necessita Canvas 2D per dibuixar la cursa.</canvas>
           <div id="countdown" class="countdown" role="status" aria-live="polite" hidden>3</div>
+          <div id="arrival-notice" class="arrival-notice" hidden><strong>Has acabat!</strong><p id="arrival-position"></p><p id="arrival-wait" role="status"></p><p id="arrival-runners"></p></div>
           <aside id="minimap-panel" class="minimap-panel" aria-label="Minimapa fix i llegenda"><canvas id="minimap" width="290" height="220" aria-label="Posicions reals de tots els corredors i línia de meta"></canvas><ol id="map-legend" class="map-legend"></ol></aside>
         </div>
         <p id="race-status" class="race-status" role="status">Prepara't per sortir.</p>
@@ -80,6 +83,8 @@
 
       <section id="results-screen" class="panel" aria-labelledby="results-title" hidden>
         <p class="eyebrow">TRES VOLTES, MIL AVENTURES</p><h2 id="results-title" tabindex="-1">Resultats</h2><p id="winner-label" class="lead"></p><p id="your-position"></p>
+        <div id="victory-reward" class="victory-reward" hidden><strong id="reward-amount">+100 monedes</strong><p id="reward-message" role="status"></p><div id="reward-celebration" class="reward-celebration" aria-hidden="true"></div></div>
+        <p id="results-balance" class="coin-balance">Saldo total: 0 monedes</p>
         <div class="table-wrap"><table><caption>Classificació de la cursa</caption><thead><tr><th scope="col">Posició</th><th scope="col">Pilot</th><th scope="col">Voltes</th><th scope="col">Temps</th><th scope="col">Estat</th></tr></thead><tbody id="results-body"></tbody></table></div>
         <div class="actions"><button id="replay-button" class="primary">Torna a jugar</button><button id="results-menu">Menú principal</button></div>
         <p id="replay-hint" class="small"></p>
@@ -88,7 +93,7 @@
       <section id="controls" class="instructions" aria-label="Com es juga"><div><span class="eyebrow">01 · AL VOLANT</span><p><kbd>W</kbd> / <kbd>↑</kbd> accelera · <kbd>S</kbd> / <kbd>↓</kbd> frena i retrocedeix<br><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd> gira</p></div><div><span class="eyebrow">02 · UNA CURSA, TRES VOLTES</span><p>Segueix el traçat i travessa la meta en el sentit correcte.<br>Esquiva els dolços i els bassals de xocolata!</p></div></section>
       <noscript><p>Activa el JavaScript del navegador per poder jugar.</p></noscript>
     </main>
-    <footer>FET AMB UNA MICA DE SUCRE <span>3 AMBIENTS · 4 PILOTS · 3 VOLTES</span></footer>
+    <footer>FET AMB UNA MICA DE SUCRE <span>5 AMBIENTS · 4 PILOTS · 3 VOLTES</span></footer>
   </div>
 </body>
 </html>

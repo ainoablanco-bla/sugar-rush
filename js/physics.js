@@ -25,7 +25,8 @@
     const collision=track.solidBetween(from,to,settings.radius);
     runner.blocked=Boolean(collision)||!track.canPlaceKart(to.x,to.y,settings.radius);
     if(runner.blocked) p.speed=0;
-    else {p.x=to.x;p.y=to.y;runner.race.update(from,p,elapsed);}
+    else {p.x=to.x;p.y=to.y;runner.race.update(from,p,elapsed,dt);}
+    if(runner.race.finished){p.speed=0;runner.input={throttle:0,steer:0};return;}
     if(Math.hypot(p.x-from.x,p.y-from.y)<.05&&throttle>0)runner.stuck+=dt;else runner.stuck=0;
     if(!runner.blocked&&Math.abs(p.speed)>12&&!track.solidBetween(p,p,settings.radius+4))runner.safe={...p};
     // Recovery never changes validated laps or checkpoint progress.
@@ -34,13 +35,14 @@
   function botInput(track,runner) {
     const p=runner.pose,near=track.nearest(p),look=clamp(Math.abs(p.speed)*.38+22,30,72);
     // Smooth lateral avoidance using the same road/obstacle geometry as collision.
-    let offset=(runner.number-2.5)*3;
+    const laneScale=track.roadHalfWidth/49;
+    let offset=(runner.number-2.5)*3*laneScale;
     for(const obstacle of track.obstacles) {
       const ahead=(obstacle.distance-near.along+track.length)%track.length;
       if(ahead<145 || ahead>track.length-32) {
         const signed=ahead>track.length-32 ? ahead-track.length:ahead;
         const weight=clamp((145-signed)/85,0,1);
-        offset=-Math.sign(obstacle.offset)*25*weight;
+        offset=-Math.sign(obstacle.offset)*25*laneScale*weight;
         break;
       }
     }
@@ -56,9 +58,10 @@
   }
   function step(track,runners,dt,elapsed) {
     for(const runner of runners)move(track,runner,runner.bot?botInput(track,runner):runner.input,dt,elapsed);
+    rules.registerFinishes(runners);
   }
   function serialize(runner) {
-    return {id:runner.id,number:runner.number,name:runner.name,characterId:runner.characterId,carId:runner.carId,color:runner.color,bot:runner.bot,connected:runner.connected,pose:{...runner.pose},race:{laps:runner.race.laps,nextPass:runner.race.nextPass,finished:runner.race.finished,finishTime:runner.race.finishTime}};
+    return {id:runner.id,number:runner.number,name:runner.name,characterId:runner.characterId,carId:runner.carId,color:runner.color,bot:runner.bot,connected:runner.connected,pose:{...runner.pose},race:{laps:runner.race.laps,nextPass:runner.race.nextPass,finished:runner.race.finished,finishTime:runner.race.finishTime,finishPosition:runner.race.finishPosition}};
   }
   const api={settings,createRunner,move,botInput,step,serialize,angleDiff};
   if(node)module.exports=api;

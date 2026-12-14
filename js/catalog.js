@@ -16,6 +16,8 @@
     { id: "galetes", name: "Vall de les Galetes", ground: "#b5d3a1", road: "#c69660", edge: "#fff0d3", sky: "#b9dfe9", decor: "#d6a467" },
     { id: "xocolata", name: "Fàbrica de Xocolata", ground: "#a57b87", road: "#855849", edge: "#f5cc94", sky: "#d8c1da", decor: "#633b35" },
     { id: "llaminadures", name: "Jardí de Llaminadures", ground: "#a4d5bb", road: "#c39bbd", edge: "#fff5db", sky: "#bae4e1", decor: "#ee82ad" },
+    { id: "port", name: "Port de Caramel", ground: "#8ecbd3", road: "#d2ad79", edge: "#fff1c9", decor: "#a96b4b" },
+    { id: "bosc", name: "Bosc de Cotó de Sucre", ground: "#a8bdad", road: "#d6b1cc", edge: "#fff5ec", decor: "#eeb3d2" },
   ];
   const colors = ["#ee668b", "#287aaf", "#8554b2", "#b97612"];
   const api = { characters, cars, environments, colors, getCharacter: (id) => characters.find((c) => c.id === id) || characters[0], getCar: (id) => cars.find((c) => c.id === id) || cars[0], getEnvironment: (id) => environments.find((c) => c.id === id) || environments[0] };

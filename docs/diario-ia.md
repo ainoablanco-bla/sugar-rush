@@ -583,3 +583,85 @@ La versió trobada tenia selecció de cotxe però no personatges independents; c
 ### Límits i continuació
 
 No s'ha fet una partida manual completa ni una prova física entre ordinadors diferents. Les finestres de navegador i els clients WebSocket anteriors s'executen en un únic ordinador. Queden pendents Wi-Fi real, tallafoc, latència entre màquines, navegadors diferents i validació amb lector de pantalla. No hi ha controls tàctils, persistència de partides en base de dades ni recuperació automàtica d'una identitat desconnectada. Els karts comparteixen les col·lisions de carretera i obstacles, però no xoquen físicament entre ells.
+
+## Correcció d'arribada i retorn a Canvas 2D · 11 de desembre de 2026
+
+### Reproducció i causa real
+
+El jugador i els bots ja compartien `js/race.js` i la física; la diferència era la línia de conducció. El validador antic només comprovava el següent pla de control en cada moviment. En un revolt, els plans de controls interns molt propers poden convergir dins de la carretera i travessar-se en el mateix pas físic.
+
+S'ha reproduït el problema a la Vall de les Galetes, variant 1, conduint amb acceleració i gir per una línia lateral legal. La traça de física mostra que als **10,35 s** es creuen els controls **28 i 29** en el mateix moviment, amb el cotxe a 29,13 unitats de la línia central, dins del marge permès. El validador passa de següent control 28 a 29, però no registra també el 29. Aquest queda pendent fins a una altra volta i contamina el còmput posterior.
+
+La reproducció en **Chrome real amb esdeveniments de teclat** va observar tres voltes físiques, després de la travessa inicial, amb només una volta registrada i el control 29 pendent aproximadament als 82,2 s. Les proves anteriors amb un controlador sobre una línia més centrada no cobrien aquesta situació. No s'ha reproduït marcant manualment el corredor com a finalitzat.
+
+### Correcció compartida de cursa
+
+- Els punts interns es validen en ordre segons el progrés projectat sobre la carretera real, permetent completar més d'un punt en el mateix pas legal. Es rebutgen salts de posició, moviments fora de la carretera i salts a un tram llunyà.
+- La meta continua exigint travessar el segment en sentit correcte després de tots els punts. La travessa inicial de la parrilla no compta. Les voltes incompletes reinicien els punts pendents perquè no es puguin combinar controls de dues voltes.
+- La seqüència és 0 voltes completades / «Volta 1/3», una / «Volta 2/3», dues / «Volta 3/3» i arribada en completar la tercera. No es demana una quarta volta.
+- La primera arribada fixa `finishTime` i `finishPosition`; les crides posteriors no els poden sobreescriure. El temps s'interpola dins del pas físic i l'ordre queda conservat.
+- La física atura el cotxe i neteja l'entrada en arribar. Les tecles i els missatges de conducció posteriors no el mouen. Es mostra **Has acabat!**, la posició, el temps, l'estat dels corredors pendents i el límit d'espera abans dels resultats.
+- Els límits d'espera existents només tanquen la classificació. No declaren una arribada ni assignen un temps a un corredor que no hagi completat tres voltes.
+- La mateixa validació i el mateix registre d'arribada s'utilitzen per al jugador local, els bots i el servidor. El servidor continua rebent ordres i comunicant el resultat comú.
+- Tornar a jugar reinicia voltes, controls, temps, arribades i contingut de resultats.
+
+### Representació 2D
+
+S'ha substituït `js/renderer3d.js` per `js/renderer2d.js`. Cursa, selecció i sala utilitzen Canvas 2D amb vista des de dalt; s'han retirat shaders, WebGL i càmera 3D del codi actiu. No hi havia cap llibreria 3D externa a retirar de les dependències: es conserva `ws` i el lockfile.
+
+La càmera segueix suaument el jugador i s'avança cap al recorregut sense girar el mapa. El paisatge es desa en un canvas per circuit. Es conserven els personatges i cotxes independents, ara amb dibuixos distingibles des de dalt, ambients, variants, obstacles, col·lisions i controls existents. El minimapa fix a baix a la dreta continua mostrant el circuit complet, la meta i les posicions reals, amb número, color i llegenda. La interfície continua íntegrament en català. No s'han afegit nous modes ni funcions de joc.
+
+### Proves realitzades
+
+- `npm.cmd test`: **17 proves superades**: nou de lògica, tres de regressió d'arribada i cinc de servidor. Els recorreguts de regressió utilitzen acceleració i gir sobre la física real, sense forçar `finished`.
+- El jugador completa tres voltes per la línia lateral que reproduïa el control perdut, primer i després d'un bot. Es comproven ordre de voltes, exactament tres voltes físiques després de la sortida, arribada única, immobilitat després d'arribar i conservació de temps i posició.
+- Meta inicial, sentit invers, controls omesos, salts de posició i absència de combinació de controls entre voltes. Es mantenen les proves de geometria, obstacles, xocolata, bots i recuperació.
+- Sales amb **dos i quatre clients WebSocket** condueixen tres voltes autoritatives i coincideixen en resultat, guanyador, temps i posicions. Es comproven missatges posteriors a l'arribada i reinici de sala, a més del rebuig de la cinquena persona, permisos, desconnexió i canvi d'amfitrió. La simulació d'aquests servidors de prova s'accelera; els sockets són reals en un únic ordinador.
+- Prova curta en Chrome real amb Canvas 2D: selecció independent, navegació, variants, compte enrere, conducció, mapa real i quatre finestres connectades. El minimapa es comprova també amb les coordenades reals dels corredors i la posició inferior dreta. Sense errors de consola o recursos.
+- `node tests/finish-browser.cjs`: **dues curses completes seqüencials en Chrome real amb controls de teclat automatitzats**. A la primera, el jugador arriba **primer en 79,24 s**. A la segona, surt més tard i arriba **segon en 99,26 s**, després d'un bot. Les proves comproven les lectures «1/3», «2/3», «3/3», una única arribada, quatre travesses de la meta comptant la sortida inicial, «Has acabat!», cotxe aturat, temps i posició immutables i reinici de voltes, controls, temps i resultats. No es modifica el progrés des del navegador ni es força una arribada.
+- Un primer intent de dues curses simultànies es va interrompre per un timeout de CDP: no es compta com una prova superada. S'ha eliminat treball repetit de projecció de carretera i s'han executat les dues curses seqüencialment amb èxit.
+- Revisió visual de les captures reals: cursa 2D, cotxes i personatges, arribada i espera, minimapa i classificació. Captures sota `.tmp/2d-*.png`; reproducció anterior a `.tmp/reproduccio-arribada-abans.png`.
+- Comprovació de sintaxi de tots els scripts actius. El codi actiu ja no conté referències al renderer 3D ni peticions de context WebGL. Es conserven les entrades anteriors d'aquest diari.
+
+### Comprovacions pendents
+
+Les curses de navegador descrites són automatitzades, no partides manuals d'una persona. No s'ha provat una LAN física entre ordinadors diferents, ni un lector de pantalla o altres navegadors. Les finestres de Chrome i els clients WebSocket de les proves són locals. Es mantenen les limitacions anteriors de controls només amb teclat i absència de col·lisió física entre karts.
+
+## Carretera més ampla, cinc circuits i monedes · 11 de desembre de 2026
+
+### Canvis implementats
+
+- Es conserva el joc en Canvas 2D, la interfície en català, els quatre personatges i cotxes, solitari amb tres bots, sales de fins a quatre persones, controls i regles de tres voltes.
+- La carretera real passa de **98 a 128 unitats (+30,6 %)**. El marge transitable per al centre del kart, els límits de carretera, punts de pas, obstacles, parrilla i línies de navegació dels bots s'adapten a aquest ample. El dibuix, la meta, previsualitzacions i minimapes utilitzen la mateixa geometria.
+- Els cinc ambients tenen rutes pròpies: Vall de les Galetes triangular, Fàbrica de Xocolata amb entrada interior profunda, Jardí de Llaminadures amb lòbuls, Port de Caramel amb rectes llargues, dues horquilles amples i zigzags, i Bosc de Cotó de Sucre amb corbes enllaçades i una S ampla. No són rotacions d'un mateix mapa.
+- S'utilitza una B-spline cúbica periòdica amb variants deterministes per llavor. Els traçats i la superfície de mapa s'han adaptat per deixar marge al nou ample. La validació exigeix un radi de corba mínim de 72 unitats, separació mínima de 148 unitats entre segments no veïns, parrilla despejada i pas amb marge al voltant dels sòlids. Si una deformació no passa, se'n redueix l'amplitud i es torna a validar.
+- En la primera revisió, el bosc contenia un revolt que no admetia aquest ample. S'ha substituït per una S amb espai suficient; no s'ha relaxat el criteri de validació per acceptar-lo. El generador comprova distàncies entre segments i el radi de les corbes, a més de les posicions dels punts.
+- Port de Caramel té aigua de refresc amb bombolles, molls i caixes de caramels fora de pista. El bosc té arbres de cotó, piruletes i zones de glassejat fora de pista. El paisatge es continua desant en un canvas per circuit.
+- L'amfitrió pot seleccionar els cinc ambients i les variants; el servidor fixa i comparteix el mateix ambient i llavor per a tota la cursa.
+
+### Premi de victòria i persistència
+
+- Una victòria amb resultat definitiu i tres voltes vàlides concedeix **100 monedes virtuals**. Es mostren «Has guanyat!», «+100 monedes» i saldo total als resultats, i saldo al menú. Les altres posicions no mostren cap premi de victòria.
+- La celebració de monedes i confeti dura aproximadament un segon i mig. JavaScript i CSS respecten la preferència de moviment reduït i no activen l'animació en aquest cas.
+- Nou mòdul `js/wallet.js`: saldo i identificadors de curses ja premiades es desen junts en una única escriptura de `localStorage`, amb la clau `tiny-racers.wallet.v1`. Repetir un resultat o missatge i recarregar no torna a sumar monedes. Els bloquejos del navegador coordinen les pestanyes que comparteixen saldo.
+- Les curses en solitari tenen un identificador nou generat amb `crypto.getRandomValues`, també quan es juga des d'una adreça HTTP de la LAN. No depèn de la llavor del mapa ni de repetir les seleccions.
+- En grup, el servidor emet una confirmació estable amb cursa, guanyador i import només quan el resultat és definitiu. El client exigeix aquesta confirmació i comprova guanyador, posició i tres voltes abans d'acreditar el saldo local.
+- Les derrotes, curses abandonades, missatges sense confirmació i resultats incomplets no donen monedes. Si l'emmagatzematge falla, no es marca el premi com a desat i es mostra un error comprensible.
+- El saldo és **local al perfil i origen del navegador**, sense comptes ni sincronització entre dispositius. Una altra adreça, port, navegador o perfil té un altre saldo. Esborrar dades locals esborra saldo i registre. No hi ha compres ni diners reals.
+
+### Proves realment executades
+
+- `npm.cmd test`: **24 proves superades**: deu de lògica/carretera, tres d'arribada, sis de monedes i cinc de servidor.
+- **150 variants** dels cinc ambients passen determinisme, radi de corba, separació de segments, obstacles i sortida. Es comprova que una posició lateral de 50 unitats, fora del límit antic del centre del kart, és transitable amb física real, i que fora del límit nou hi ha col·lisió. També es prova un avançament amb dues línies laterals separades i espai per a quatre karts.
+- Quatre bots completen tres voltes en **quinze variants dels cinc ambients**, sense recuperacions per bloqueig. Es mantenen meta en sentit correcte, rebuig d'atalls, arribada única i classificació.
+- Curses de **dos clients WebSocket a Port de Caramel i quatre al Bosc de Cotó de Sucre**: tots completen tres voltes, comparteixen mapa, resultats, temps i guanyador, i només el guanyador obté 100 monedes. El resultat i la confirmació es contrasten amb l'endpoint; repetir-los i recrear el saldo no duplica el premi. La simulació del servidor de proves s'accelera; els sockets són reals en un únic ordinador.
+- Proves del saldo: victòria exacta de 100, una segona victòria independent, derrota, abandonament, resultat incomplet, confirmació absent o incorrecta, recàrrega, missatges repetits, pestanyes concurrents i error d'escriptura sense premi fals.
+- `node tests/finish-browser.cjs`, **Chrome real amb controls de teclat automatitzats**: victòria del jugador en **75,11 s**, 100 monedes exactes i una única celebració; després, arribada en quarta posició en **95,14 s**, sense premi addicional. Es mantenen arribada única, immobilitat després d'arribar, temps i posició. Reiniciar, abandonar el reinici, repetir la sol·licitud i recarregar conserven el saldo en 100.
+- En la mateixa prova, dos contextos de navegador amb emmagatzematge aïllat completen una cursa multijugador. El servidor confirma el mateix resultat als dos; només el guanyador rep el premi. Dos missatges finals repetits i la recàrrega no sumen més monedes. Amb moviment reduït, cap dels dos contextos activa la celebració.
+- `node tests/browser.cjs`: cinc ambients seleccionables, variants, previsualitzacions, compte enrere, conducció, minimapa real a baix a la dreta, sala de quatre i cinquena persona rebutjada. Es comprova la projecció real dels corredors al mapa. Sense errors de consola o recursos.
+- Revisió visual de les cinc siluetes a `.tmp/circuits-cinc.png`, escenes reals del port i bosc a `.tmp/scena-port.png` i `.tmp/scena-bosc.png`, i premi a `.tmp/2d-premi-victoria.png`. Les escenes mostren carretera ampla i decoració exterior diferenciada. Abandonar-les tampoc concedeix monedes.
+- README i presentació actualitzats. Es conserva íntegrament el diari anterior, `package-lock.json`, exclusions de Git i dependència `ws`. No s'han executat ordres destructives de Git ni publicat aquests canvis.
+
+### Comprovacions pendents
+
+Les curses de navegador descrites són automatitzades, no conducció manual d'una persona. Queden pendents una LAN física entre dispositius, altres navegadors, Wi-Fi real i lector de pantalla. El saldo local no es comparteix entre dispositius; aquesta és la persistència prevista, sense login.

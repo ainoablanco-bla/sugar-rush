@@ -3,6 +3,7 @@ const test=require("node:test"),assert=require("node:assert/strict");
 const {WebSocket}=require("ws");
 const {createGameServer}=require("../server.js");
 const T=require("../js/track.js"),P=require("../js/physics.js"),C=require("../js/catalog.js");
+const Wallet=require("../js/wallet.js");
 const wait=(ms)=>new Promise((resolve)=>setTimeout(resolve,ms));
 async function until(predicate,timeout=3000){const end=Date.now()+timeout;while(Date.now()<end){if(predicate())return;await wait(5);}throw new Error("S'ha esgotat el temps d'espera.");}
 async function fixture(t,options={}){
@@ -46,7 +47,7 @@ test("dues sales estan aïllades, rutes privades i codis incorrectes es rebutgen
   unknown.send({type:"join",code:"00000"});await until(()=>unknown.error);assert.match(unknown.error,/No existeix/);
   assert.equal((await fetch(f.base+"/api/matches/desconeguda")).status,404);
   for(const file of ["/.env","/.git/config","/node_modules/ws/package.json","/server.js"])assert.equal((await fetch(f.base+file)).status,404);
-  for(const file of ["/","/js/catalog.js","/js/physics.js","/js/renderer3d.js"])assert.equal((await fetch(f.base+file)).status,200);
+  for(const file of ["/","/js/catalog.js","/js/physics.js","/js/renderer2d.js"])assert.equal((await fetch(f.base+file)).status,200);
 });
 test("desconnexió de l'amfitrió: nou amfitrió i cursa sense bloqueig",async(t)=>{
   const f=await fixture(t,{raceLimitSeconds:.2}),a=await f.client(),b=await f.client();
@@ -54,13 +55,15 @@ test("desconnexió de l'amfitrió: nou amfitrió i cursa sense bloqueig",async(t
   for(const c of [a,b])c.send({type:"ready",ready:true});await until(()=>a.room.players.every((p)=>p.ready));a.send({type:"start"});await until(()=>b.room.phase==="racing");a.socket.terminate();
   await until(()=>b.room.hostId===b.id);await until(()=>b.room.phase==="finished");
   assert.equal(b.room.result.winner,null);assert.equal(b.room.result.standings.find((r)=>r.id===a.id).status,"desconnectat");
+  assert.equal(b.room.result.reward,null);
   b.send({type:"rematch"});await until(()=>b.room.phase==="lobby");assert.equal(b.room.players.length,1);assert.equal(b.room.players[0].ready,false);
 });
-test("quatre clients completen tres voltes autoritatives i comparteixen guanyador i temps",async(t)=>{
-  const f=await fixture(t,{countdownMs:20,timeScale:10}),all=await Promise.all([f.client(),f.client(),f.client(),f.client()]);
+for(const count of [2,4]) test(count+" clients completen tres voltes autoritatives i comparteixen guanyador i temps",async(t)=>{
+  const f=await fixture(t,{countdownMs:20,timeScale:10}),all=await Promise.all(Array.from({length:count},()=>f.client()));
   all[0].send({type:"create",name:"Pilot 1"});await until(()=>all[0].room);const code=all[0].room.code;
-  for(let i=1;i<4;i++){all[i].send({type:"join",code,name:"Pilot "+(i+1)});await until(()=>all[i].room);}
-  for(let i=0;i<4;i++){all[i].send({type:"selection",characterId:C.characters[i].id,carId:C.cars[i].id});all[i].send({type:"ready",ready:true});}
+  for(let i=1;i<count;i++){all[i].send({type:"join",code,name:"Pilot "+(i+1)});await until(()=>all[i].room);}
+  all[0].send({type:"track",environment:count===2?"port":"bosc",seed:73});await until(()=>all.every(c=>c.room.trackChoice.seed===73));
+  for(let i=0;i<count;i++){all[i].send({type:"selection",characterId:C.characters[i].id,carId:C.cars[i].id});all[i].send({type:"ready",ready:true});}
   await until(()=>all[0].room.players.every((p)=>p.ready));all[0].send({type:"start"});await until(()=>all[0].room.phase==="racing");
   const choice=all[0].room.trackChoice,track=T.createTrack(choice.environment,choice.seed);
   const drivers=all.map(()=>({blocked:false,escape:0}));
@@ -73,4 +76,16 @@ test("quatre clients completen tres voltes autoritatives i comparteixen guanyado
   for(const c of all){assert.deepEqual(c.room.result,canonical);assert.deepEqual(c.room.trackChoice,choice);}
   const stored=await fetch(f.base+"/api/matches/"+canonical.id).then((r)=>r.json());assert.deepEqual(stored,canonical);
   assert.equal(canonical.winner,canonical.standings[0].id);
+  assert.deepEqual(canonical.reward,{confirmed:true,raceId:canonical.id,playerId:canonical.winner,amount:100});
+  for(const c of all){
+    const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},wallet=Wallet.create(storage);
+    for(let i=0;i<3;i++)await wallet.claim(c.room.result,c.id,"online");
+    assert.equal(wallet.balance().balance,c.id===canonical.winner?100:0);
+    await Wallet.create(storage).claim(stored,c.id,"online");assert.equal(wallet.balance().balance,c.id===canonical.winner?100:0);
+  }
+  assert.deepEqual(canonical.standings.map(r=>r.race.finishPosition),Array.from({length:count},(_,i)=>i+1));
+  for(const c of all)c.send({type:"input",matchId:canonical.id,throttle:1,steer:1});
+  await wait(50);assert.deepEqual(all[0].room.result,canonical);
+  all[0].send({type:"rematch"});await until(()=>all.every(c=>c.room.phase==="lobby"));
+  assert(all.every(c=>c.room.elapsed===0&&c.room.runners.length===0&&c.room.players.every(p=>!p.ready)));
 });

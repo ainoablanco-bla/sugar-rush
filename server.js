@@ -8,7 +8,7 @@ const catalog=require("./js/catalog.js");
 const tracks=require("./js/track.js");
 const physics=require("./js/physics.js");
 const rules=require("./js/race.js");
-const publicFiles=["index.html","css/styles.css",...["catalog","track","race","physics","renderer3d","network","lobby","game"].map((name)=>`js/${name}.js`)];
+const publicFiles=["index.html","css/styles.css",...["catalog","track","race","physics","wallet","renderer2d","network","lobby","game"].map((name)=>`js/${name}.js`)];
 const mime={".html":"text/html",".css":"text/css",".js":"text/javascript"};
 function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScale=1,raceLimitSeconds=240}={}) {
   const rooms=new Map(),matches=new Map();
@@ -32,7 +32,9 @@ function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScal
   const send=(socket,message)=>{if(socket.readyState===WebSocket.OPEN&&socket.bufferedAmount<131072)socket.send(JSON.stringify(message));};
   function result(room) {
     const standings=rules.standings(room.runners||[]).map((r,index)=>({...physics.serialize(r),position:index+1,status:r.race.finished?"finalitzat":!r.connected?"desconnectat":room.phase==="finished"?"no finalitzat":"en curs",time:r.race.finishTime}));
-    return {id:room.matchId,status:room.phase,track:{...room.trackChoice,name:catalog.getEnvironment(room.trackChoice.environment).name},laps:3,elapsed:room.elapsed,participants:standings,standings,winner:standings.find((r)=>r.race.finished)?.id||null};
+    const winner=standings.find((r)=>r.race.finished)?.id||null;
+    const reward=room.phase==="finished"&&winner?{confirmed:true,raceId:room.matchId,playerId:winner,amount:100}:null;
+    return {id:room.matchId,status:room.phase,track:{...room.trackChoice,name:catalog.getEnvironment(room.trackChoice.environment).name},laps:3,elapsed:room.elapsed,participants:standings,standings,winner,reward};
   }
   function save(room){if(room.matchId){matches.set(room.matchId,result(room));if(matches.size>200)matches.delete(matches.keys().next().value);}}
   function snapshot(room){return {type:"state",serverTime:Date.now(),room:{code:room.code,hostId:room.hostId,phase:room.phase,trackChoice:room.trackChoice,matchId:room.matchId,startAt:room.startAt,elapsed:room.elapsed||0,players:[...room.players.values()].map(({socket,lastInputAt,...p})=>p),runners:(room.runners||[]).map(physics.serialize),result:room.matchId?result(room):null}};}
@@ -111,7 +113,7 @@ function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScal
       }else if(m.type==="input"){
         if(room.phase!=="racing"||m.matchId!==room.matchId)return;
         if(!Number.isFinite(m.throttle)||!Number.isFinite(m.steer)||Math.abs(m.throttle)>1||Math.abs(m.steer)>1)return;
-        const runner=room.runners.find((r)=>r.id===player.id);if(runner)runner.input={throttle:m.throttle,steer:m.steer};player.lastInputAt=Date.now();
+        const runner=room.runners.find((r)=>r.id===player.id);if(runner&&!runner.race.finished)runner.input={throttle:m.throttle,steer:m.steer};player.lastInputAt=Date.now();
       }else if(m.type==="rematch"){
         if(room.phase!=="finished"){error("Espera que s'acabi la cursa.");return;}
         room.phase="lobby";room.runners=[];room.matchId=null;room.elapsed=0;for(const p of room.players.values())p.ready=false;publish(room);

@@ -10,14 +10,14 @@ test("quatre personatges i quatre cotxes són seleccions independents",()=>{
   const t=T.createTrack();
   for(const character of C.characters)for(const car of C.cars){const r=P.createRunner(t,{characterId:character.id,carId:car.id});assert.equal(r.characterId,character.id);assert.equal(r.carId,car.id);}
 });
-test("tres ambients, variants deterministes, sense encreuaments i amb passos transitables",()=>{
+test("cinc ambients, variants deterministes, sense encreuaments i amb passos transitables",()=>{
   const geometries=[];
   for(const e of C.environments){
-    for(let i=1;i<=30;i++){const t=T.createTrack(e.id,i*7919);assert.equal(t.validation.valid,true);assert(t.obstacles.every((o)=>Number.isFinite(o.radius)));}
+    for(let i=1;i<=30;i++){const t=T.createTrack(e.id,i*7919);assert.equal(t.validation.valid,true);assert(t.obstacles.every((o)=>Number.isFinite(o.radius)));assert(t.validation.minRadius>=t.roadHalfWidth+8);assert(t.validation.minSeparation>=t.roadHalfWidth*2+20);}
     const a=T.createTrack(e.id,73),b=T.createTrack(e.id,73),c=T.createTrack(e.id,74);
     assert.deepEqual(a.points,b.points);assert.deepEqual(a.obstacles,b.obstacles);assert.notDeepEqual(a.points,c.points);geometries.push(JSON.stringify(a.points));
   }
-  assert.equal(new Set(geometries).size,3);
+  assert.equal(new Set(geometries).size,5);assert.equal(T.totalTracks,5);
 });
 test("quatre sortides separades, orientades i lliures d'obstacles",()=>{
   for(const e of C.environments){
@@ -46,10 +46,10 @@ test("xocolata, col·lisions i separació fan servir la mateixa física",()=>{
   const chocolate=t.obstacles.find((x)=>x.type==="xocolata");runner.pose={x:chocolate.x,y:chocolate.y,angle:0,speed:145};P.move(t,runner,{throttle:1,steer:0},.025,1);assert(runner.pose.speed<=P.settings.chocolateSpeed);
   const free=t.pointAt(200);runner.pose={...free,speed:48};for(let i=0;i<10;i++)P.move(t,runner,{throttle:1,steer:0},.025,1);assert(runner.pose.speed>48);
 });
-test("els bots completen tres voltes amb física real en variants dels tres ambients",()=>{
+test("els bots completen tres voltes amb física real en variants dels cinc ambients",()=>{
   for(const e of C.environments)for(const seed of [1,73,158380]){
     const t=T.createTrack(e.id,seed),bots=[1,2,3,4].map((number)=>P.createRunner(t,{number,bot:true}));
-    for(let i=1;i<=7200&&!bots.every((r)=>r.race.finished);i++)P.step(t,bots,.025,i*.025);
+    for(let i=1;i<=9600&&!bots.every((r)=>r.race.finished);i++)P.step(t,bots,.025,i*.025);
     assert(bots.every((r)=>r.race.finished),e.id+" "+seed+" "+JSON.stringify(bots.map((r)=>[r.race.laps,r.race.nextPass,r.pose])));
     assert(bots.every((r)=>r.recoveries===0),"Cap recuperació per saltar-se el recorregut.");
     assert(bots.every((r)=>r.race.finishTime>60));
@@ -70,4 +70,20 @@ test("la interfície està marcada en català i no conserva els textos antics vi
   const ui=["index.html","js/game.js","js/lobby.js","js/network.js","js/catalog.js"].map((p)=>fs.readFileSync(path.join(__dirname,"..",p),"utf8")).join("\n");
   for(const old of ["JUGADOR","Volver","Tiempo","SIGUIENTE","CONFIRMAR COCHE","Selecciona","Has completado","Ganador","SENSE SALA","Resultats acumulats"])assert(!ui.includes(old),old);
   assert.match(html,/Juga en solitari/);assert.match(html,/Juga en grup/);assert.match(html,/Estic a punt/);
+});
+
+test("la carretera transitable creix un 30,6 %, amb col·lisions i espai per avançar",()=>{
+ for(const env of C.environments){
+  const t=T.createTrack(env.id,1);assert.equal(t.roadHalfWidth*2,128);assert(Math.abs(128/98-1.3)<.01);
+  const expanded=t.pointAt(80,50),outside=t.pointAt(80,56);
+  assert(t.canPlaceKart(expanded.x,expanded.y,10),"La zona nova és transitable, no només dibuixada.");
+  assert(!t.canPlaceKart(outside.x,outside.y,10));
+  for(const offset of [-42,-14,14,42]){const p=t.pointAt(80,offset);assert(t.canPlaceKart(p.x,p.y,10));}
+  const human=P.createRunner(t);human.pose={...expanded,speed:80};const before={...human.pose};P.move(t,human,{throttle:1,steer:0},.025,1);assert(!human.blocked);assert(Math.hypot(human.pose.x-before.x,human.pose.y-before.y)>1);
+  human.pose={...outside,speed:80};P.move(t,human,{throttle:1,steer:0},.025,1);assert(human.blocked);
+ }
+ const t=T.createTrack("galetes",1),fast=P.createRunner(t),slow=P.createRunner(t,{id:"J2",number:2});
+ fast.pose={...t.pointAt(80,-30),speed:145};slow.pose={...t.pointAt(100,30),speed:80};
+ for(let i=1;i<=40;i++){fast.input={throttle:1,steer:0};slow.input={throttle:slow.pose.speed>80?-.5:1,steer:0};P.step(t,[fast,slow],.025,i*.025);}
+ assert(t.nearest(fast.pose).along>t.nearest(slow.pose).along);assert(!fast.blocked&&!slow.blocked);
 });

@@ -1,12 +1,12 @@
 # Tiny Racers · Curses ben dolces
 
-Joc de karts 3D amb WebGL natiu, quatre pilots originals, quatre cotxes i tres ambients. Tota la interfície és en català. Es pot jugar en solitari contra tres pilots automàtics o en una sala de dues a quatre persones, sense comptes ni contrasenyes.
+Joc de karts en Canvas 2D amb vista des de dalt, quatre pilots originals, quatre cotxes i cinc ambients. Tota la interfície és en català. Es pot jugar en solitari contra tres pilots automàtics o en una sala de dues a quatre persones, sense comptes ni contrasenyes.
 
 Aquesta versió substitueix el canvi de circuit per volta: **es tria un únic traçat i s'hi fan tres voltes**. La variant queda fixada fins que s'acaba la cursa.
 
 ## Arrencada
 
-Cal Node.js 22 o superior i un navegador d'escriptori amb WebGL.
+Cal Node.js 22 o superior i un navegador d'escriptori amb Canvas 2D. No es necessita WebGL.
 
 ```powershell
 npm.cmd ci
@@ -28,12 +28,22 @@ El mode solitari també es pot obrir des d'`index.html`; les sales requereixen e
 
 1. Prem **Juga en solitari**.
 2. Tria entre **Nora de Nata**, **Roc de Cacau**, **Ona de Gelea** i **Pol de Menta**.
-3. Tria, independentment, **Galeta de Xocolata**, **Gominola**, **Cupcake** o **Bastó de Caramel**. Els models tenen geometries diferents i el personatge va assegut al vehicle.
-4. Escull **Vall de les Galetes**, **Fàbrica de Xocolata** o **Jardí de Llaminadures**. La vista prèvia mostra el traçat real. **Genera una altra variant** canvia la geometria i els obstacles.
+3. Tria, independentment, **Galeta de Xocolata**, **Gominola**, **Cupcake** o **Bastó de Caramel**. Els dibuixos 2D tenen formes i decoracions diferents, amb el personatge visible des de dalt.
+4. Escull **Vall de les Galetes**, **Fàbrica de Xocolata**, **Jardí de Llaminadures**, **Port de Caramel** o **Bosc de Cotó de Sucre**. La vista prèvia mostra el traçat real. **Genera una altra variant** canvia la geometria i els obstacles.
 5. Prem **Comença la cursa**. La sortida és **3, 2, 1, SOM-HI!**. Les tecles premudes abans de la sortida no queden accelerant el kart.
 6. Completa tres voltes seguint els punts interns i travessant la meta en sentit correcte. El primer a acabar guanya.
 
 Els botons **Enrere** conserven les seleccions. Des dels resultats, **Torna a jugar** permet tornar a triar; **Menú principal** torna a l'inici.
+
+## Correcció de l'arribada i retorn a 2D
+
+En la versió anterior dels mapes es va reproduir el problema conduint el jugador amb esdeveniments de teclat en Chrome: tres voltes físiques deixaven només una volta registrada i el control 29 pendent. La traça de la Vall de les Galetes d'aquella versió mostrava que, als 10,35 segons, el mateix moviment travessava els controls 28 i 29, però el validador només en registrava un. Aquesta correcció es conserva amb els cinc traçats nous.
+
+Ara els punts interns s'ordenen segons el progrés projectat sobre la carretera real. Un moviment vàlid pot completar diversos punts interns d'un revolt. Es rebutgen salts de posició i moviments fora de la carretera. La meta continua exigint travessar-la en sentit correcte després de tots els controls; una volta incompleta no pot aprofitar controls de la volta següent. El mateix mòdul s'utilitza per al jugador, els bots i el servidor.
+
+La primera travessa des de la parrilla no compta. Es mostra **Volta 1/3**, després **Volta 2/3**, **Volta 3/3** i, en completar la tercera, **Has acabat!** amb posició i temps. El cotxe deixa de conduir, la posició i el temps es registren una sola vegada i es mostra l'estat dels altres corredors mentre acaben. Els límits d'espera només tanquen la classificació: mai marquen automàticament el jugador com a finalitzat.
+
+El dibuix de cursa i les previsualitzacions són Canvas 2D. La càmera segueix suaument el jugador i s'avança cap al recorregut; el minimapa continua fix i mostra el circuit complet. S'han retirat el renderer WebGL, els shaders i la càmera 3D; no hi havia dependències 3D externes al paquet.
 
 ## Controls i indicadors
 
@@ -68,15 +78,35 @@ Des dels resultats, **Torna a jugar** retorna els participants a la sala amb les
 
 ## Mapes, obstacles i pilots automàtics
 
-Els tres ambients tenen rutes base diferents amb rectes, canvis de direcció, esses i revolts tancats. S'hi aplica una deformació determinista segons la llavor i una spline tancada amb tangents contínues. La carretera té 98 unitats d'amplada i la parrilla reparteix quatre karts en dues files separades.
+La carretera transitable passa de **98 a 128 unitats d'amplada (+30,6 %)**. El dibuix, els límits de col·lisió, els punts de pas, els obstacles, les línies dels bots, les previsualitzacions i el minimapa utilitzen el mateix ample. La parrilla manté quatre posicions separades i el circuit té espai per avançar i passar pels costats dels sòlids.
 
-El generador valida la parrilla, la separació de trams llunyans i l'existència d'un pas amb marge per al kart al voltant dels sòlids. Si una deformació acosta massa dos trams, en redueix l'amplitud de manera determinista i torna a validar. La mateixa llavor i ambient produeixen la mateixa geometria en Node i al navegador.
+| Ambient | Traçat i identitat |
+| --- | --- |
+| Vall de les Galetes | Silueta triangular ampla i revolts oberts entre galetes |
+| Fàbrica de Xocolata | Volta exterior rectangular amb una entrada interior profunda de càrrega |
+| Jardí de Llaminadures | Lòbuls i canvis de direcció, amb piruletes |
+| Port de Caramel | Rectes llargues, dues horquilles amples i zigzags; aigua de refresc, molls i caixes fora de pista |
+| Bosc de Cotó de Sucre | Recorregut sinuós i una S ampla; arbres de cotó, piruletes i glassejat fora de pista |
+
+Les cinc rutes són geometries pròpies, sense reutilitzar un traçat girat o amb altres colors. Una B-spline cúbica periòdica arrodoneix les corbes, amb variants deterministes de punts i obstacles segons la llavor.
+
+El generador valida la parrilla, el pas al voltant dels sòlids, un radi interior de corba amb marge i la separació entre segments llunyans. Requereix un radi mínim de 72 unitats i almenys 148 unitats entre trams no veïns, incloent-hi marge per a les vores. Si una deformació no passa, en redueix l'amplitud de manera determinista i torna a validar. La mateixa llavor i ambient produeixen la mateixa geometria en Node i al navegador; la sala fixa aquesta variant per a les tres voltes.
 
 Hi ha bassals de xocolata que limiten la velocitat només mentre s'hi passa, i galetes i caramels sòlids. Es pot girar en contacte i retrocedir per separar-se'n. La física es calcula en passos de com a màxim 25 ms per evitar travessar obstacles entre fotogrames.
 
 Els tres pilots automàtics fan servir el mateix accelerador, fre, gir, límits de carretera, xocolata, col·lisions i validador de voltes que el jugador. Anticipen els revolts amb punts del traçat, regulen la velocitat i trien un desplaçament lateral per esquivar els obstacles. No s'actualitzen directament a una posició avançada del circuit. La recuperació per bloqueig retorna al darrer punt segur ja assolit i no modifica voltes ni punts de pas.
 
 Els karts no xoquen entre ells; sí que comparteixen les col·lisions amb el circuit i els obstacles.
+
+## Monedes de victòria
+
+Una cursa acabada amb tres voltes vàlides concedeix **100 monedes virtuals al guanyador**. Els resultats mostren **Has guanyat!**, **+100 monedes** i el saldo total; el menú també mostra el saldo. La celebració de monedes i confeti dura aproximadament un segon i mig i s'omet amb la preferència de moviment reduït. Les altres posicions no anuncien cap premi de victòria. No hi ha compres ni diners reals.
+
+El saldo es desa en `localStorage` amb la clau `tiny-racers.wallet.v1`. Cada cursa té un identificador únic; un únic registre desa tant el saldo com els identificadors ja premiats. Reobrir un resultat, repetir un missatge o recarregar no torna a sumar les monedes. Les curses abandonades, incompletes o sense guanyador vàlid no donen premi. Un bloqueig del navegador coordina les pestanyes que comparteixen saldo; si no es pot escriure l'emmagatzematge, es mostra l'error sense anunciar un premi desat.
+
+En grup, el servidor emet una confirmació amb l'identificador de cursa, el guanyador i les 100 monedes només quan el resultat és definitiu. El client exigeix aquesta confirmació i aplica el mateix registre de premis per evitar duplicats.
+
+**El saldo és local al perfil i a l'origen del navegador; no es comparteix entre dispositius ni es vincula a cap compte.** Canviar d'adreça o port, de navegador o de perfil utilitza un altre saldo. Esborrar les dades locals elimina el saldo i el registre de premis.
 
 ## Autoritat del servidor i consulta de resultats
 
@@ -91,6 +121,7 @@ La cursa acaba quan tots els corredors actius han arribat, quan passen 35 segons
 - `id`, `status`, `track`, `laps` i `elapsed`.
 - `participants` i `standings`, amb seleccions, número, posició, voltes validades, temps i estat.
 - `winner`, amb l'identificador del primer que ha completat les tres voltes, o `null` si no n'hi ha cap.
+- `reward`, amb la confirmació estable de les 100 monedes del guanyador quan el resultat és definitiu, o `null` abans i en curses sense arribada vàlida.
 
 L'identificador de partida és únic entre sales. Les dades es guarden en memòria, fins a 200 partides recents, i es perden en reiniciar Node. Les rutes HTTP públiques es limiten als fitxers del client: no s'exposen `.env`, `.git`, el servidor ni `node_modules`.
 
@@ -102,11 +133,11 @@ npm.cmd run test:browser
 npm.cmd run test:browser:full
 ```
 
-`npm.cmd test` executa nou proves de lògica i quatre proves de servidor. Comprova variants transitables, seleccions independents, parrilla, sentit de meta i tres voltes, xocolata, separació de col·lisions, recuperació sense progrés i classificació. Els pilots automàtics completen curses en nou variants dels tres ambients. Quatre clients WebSocket condueixen una cursa completa a través d'ordres, amb temps de simulació accelerat al servidor de proves, i comparen resultats i guanyador. També es comproven preparació, cinquena persona rebutjada, canvi d'amfitrió, aïllament i rutes privades.
+`npm.cmd test` executa **24 proves**: deu de lògica i carretera, tres d'arribada, sis de monedes i cinc de servidor. Inclou l'amplada física, col·lisions i un avançament, 150 variants sense solapaments, seleccions, arribada i reinici. Quatre bots completen tres voltes en quinze variants dels cinc ambients. Es verifiquen premi únic, derrota, abandonament, recàrrega, missatges repetits, falta de confirmació, pestanyes concurrents i error d'emmagatzematge. Sales amb **dos clients a Port de Caramel i quatre al Bosc de Cotó de Sucre** completen curses, comparen resultats i confirmen el premi només al guanyador. Els sockets són reals; el temps de simulació dels servidors de prova s'accelera.
 
 Les proves de navegador utilitzen Chrome o Edge reals en mode sense finestra amb un perfil separat sota `.tmp/`. Necessiten un navegador ja instal·lat; si no es troba al camí habitual, configura `BROWSER_PATH`. No descarreguen navegadors ni afegeixen dependències.
 
-La prova curta recorre seleccions, navegació, variants, sortida, conducció, WebGL, minimapa i quatre finestres connectades. La prova completa afegeix una cursa de tres voltes del jugador mitjançant esdeveniments de teclat automatitzats, amb els tres pilots automàtics competint. Desa captures a `.tmp/browser-*.png` i detecta errors de consola o recursos. Aquestes comprovacions són diferents de les simulacions sense navegador.
+La prova curta recorre les cinc seleccions, variants, miniatures, sortida, conducció, minimapa i quatre finestres connectades. Desa una comparativa a `.tmp/circuits-cinc.png`. La prova completa condueix **dues curses reals de navegador amb esdeveniments de teclat**, una amb victòria i una amb derrota; comprova les 100 monedes una sola vegada, reinici, recàrrega, celebració i saldo del menú. També completa una cursa de dos clients amb saldos aïllats, missatges finals repetits i moviment reduït. No altera voltes ni força `finished`. Les captures són a `.tmp/browser-*.png` i `.tmp/2d-*.png`. Aquestes comprovacions són diferents de les simulacions sense navegador i d'una partida manual.
 
 **Limitacions de verificació:** no s'ha jugat manualment tota la cursa ni s'ha provat una xarxa física entre dos o quatre ordinadors. Les finestres de Chrome i els clients WebSocket de les proves s'executen en un únic ordinador. Queden pendents Wi-Fi real, tallafoc, navegadors diferents i validació amb lector de pantalla.
 
@@ -118,7 +149,8 @@ La prova curta recorre seleccions, navegació, variants, sortida, conducció, We
 | `js/track.js` | Generació, geometria compartida, obstacles i validació |
 | `js/race.js` | Punts de pas, tres voltes i classificació |
 | `js/physics.js` | Moviment compartit, col·lisions i conducció dels pilots automàtics |
-| `js/renderer3d.js` | Geometria 3D, càmera, models, paisatge i mapa 2D real |
+| `js/wallet.js` | Saldo local i registre de premis de victòria sense duplicats |
+| `js/renderer2d.js` | Vista des de dalt, càmera amb anticipació, vehicles, paisatge i minimapa real |
 | `js/network.js` | Connexió asíncrona, ordres i avisos en català |
 | `js/lobby.js` | Seleccions, preparació i variant compartida |
 | `js/game.js` | Navegació, solitari, controls, cursa i resultats |
