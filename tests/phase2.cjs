@@ -77,8 +77,8 @@ test("la classificació prioritza arribada, voltes validades i punts interns",()
   assert.deepEqual(R.standings(r).map((v)=>v.id),["4","3","2","1"]);
 });
 test("la interfície està marcada en català i no conserva els textos antics visibles",()=>{
-  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");assert.match(html,/<html lang="ca">/);
-  const ui=["index.html","js/game.js","js/lobby.js","js/network.js","js/catalog.js"].map((p)=>fs.readFileSync(path.join(__dirname,"..",p),"utf8")).join("\n");
+  const html=fs.readFileSync(path.join(__dirname,"../public/index.html"),"utf8");assert.match(html,/<html lang="ca">/);
+  const ui=["public/index.html","js/game.js","js/lobby.js","js/network.js","js/catalog.js"].map((p)=>fs.readFileSync(path.join(__dirname,"..",p),"utf8")).join("\n");
   for(const old of ["JUGADOR","Volver","Tiempo","SIGUIENTE","CONFIRMAR COCHE","Selecciona","Has completado","Ganador","SENSE SALA","Resultats acumulats"])assert(!ui.includes(old),old);
   assert.match(html,/Juga en solitari/);assert.match(html,/Juga en grup/);assert.match(html,/Estic a punt/);
 });

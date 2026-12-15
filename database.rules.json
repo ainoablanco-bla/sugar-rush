@@ -1,0 +1,92 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "realtimeRooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostId').val() == auth.uid && newData.child('seats/1').val() == auth.uid && newData.child('members').child(auth.uid).exists()) || (!newData.exists() && data.child('hostId').val() == auth.uid))",
+        ".validate": "$code.matches(/^[A-Z2-9]{5}$/) && newData.hasChildren(['hostId', 'state', 'createdAt'])",
+        "createdAt": {".validate": "newData.isNumber()"},
+        "seats": {
+          "$slot": {
+            ".write": "auth != null && ((!data.exists() && newData.val() == auth.uid && root.child('realtimeRooms').child($code).child('state/phase').val() == 'lobby') || (data.val() == auth.uid && !newData.exists()))",
+            ".validate": "$slot.matches(/^[1-4]$/) && newData.isString() && newData.val().length <= 128"
+          }
+        },
+        "hostId": {
+          ".write": "auth != null && root.child('realtimeRooms').child($code).child('members').child(auth.uid).exists() && ((data.val() == auth.uid && root.child('realtimeRooms').child($code).child('members').child(newData.val()).exists()) || (!root.child('realtimeRooms').child($code).child('members').child(data.val()).exists() && newData.val() == auth.uid))",
+          ".validate": "newData.isString() && newData.val().length <= 128"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && ((data.exists() && root.child('realtimeRooms').child($code).child('hostId').val() == auth.uid) || (auth.uid == $uid && (!newData.exists() || (root.child('realtimeRooms').child($code).child('state/phase').val() == 'lobby' && root.child('realtimeRooms').child($code).child('seats').child(newData.child('number').val() + '').val() == auth.uid && (!data.exists() || newData.child('number').val() == data.child('number').val())))))",
+            ".validate": "newData.hasChildren(['id','number','name','characterId','carId','ready','joinedAt']) && newData.child('id').val() == $uid && newData.parent().parent().child('seats').child(newData.child('number').val() + '').val() == $uid",
+            "id": {".validate": "newData.isString() && newData.val() == $uid"},
+            "number": {".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 4 && newData.val() % 1 == 0"},
+            "name": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20"},
+            "characterId": {".validate": "newData.val() == 'nora' || newData.val() == 'roc' || newData.val() == 'ona' || newData.val() == 'pol'"},
+            "carId": {".validate": "newData.val() == 'galeta' || newData.val() == 'gominola' || newData.val() == 'cupcake' || newData.val() == 'basto'"},
+            "ready": {".validate": "newData.isBoolean()"},
+            "joinedAt": {".validate": "newData.isNumber()"},
+            "$other": {".validate": false}
+          }
+        },
+        "state": {
+          ".write": "auth != null && root.child('realtimeRooms').child($code).child('hostId').val() == auth.uid && root.child('realtimeRooms').child($code).child('members').child(auth.uid).exists()",
+          ".validate": "newData.hasChildren(['phase','payload','revision','matchId'])",
+          "phase": {".validate": "newData.val() == 'lobby' || newData.val() == 'countdown' || newData.val() == 'racing' || newData.val() == 'finished'"},
+          "payload": {".validate": "newData.isString() && newData.val().length <= 65536"},
+          "revision": {".validate": "newData.isNumber()"},
+          "matchId": {".validate": "newData.isString() && newData.val().length <= 100"},
+          "$other": {".validate": false}
+        },
+        "cars": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && (!newData.exists() || (root.child('realtimeRooms').child($code).child('members').child($uid).exists() && (root.child('realtimeRooms').child($code).child('state/phase').val() == 'countdown' || root.child('realtimeRooms').child($code).child('state/phase').val() == 'racing')))",
+            ".validate": "newData.hasChildren(['matchId','elapsed','payload']) && newData.child('matchId').val() == root.child('realtimeRooms').child($code).child('state/matchId').val()",
+            "matchId": {".validate": "newData.isString()"},
+            "elapsed": {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 241"},
+            "payload": {".validate": "newData.isString() && newData.val().length <= 8192"},
+            "$other": {".validate": false}
+          }
+        },
+        "inputs": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && (!newData.exists() || (root.child('realtimeRooms').child($code).child('members').child($uid).exists() && root.child('realtimeRooms').child($code).child('state/phase').val() == 'racing'))",
+            ".validate": "newData.hasChildren(['throttle','steer','sentAt','matchId']) && newData.child('matchId').val() == root.child('realtimeRooms').child($code).child('state/matchId').val()",
+            "throttle": {".validate": "newData.isNumber() && newData.val() >= -1 && newData.val() <= 1"},
+            "steer": {".validate": "newData.isNumber() && newData.val() >= -1 && newData.val() <= 1"},
+            "sentAt": {".validate": "newData.isNumber() && newData.val() <= now + 10000 && newData.val() >= now - 10000"},
+            "matchId": {".validate": "newData.isString()"},
+            "$other": {".validate": false}
+          }
+        },
+        "$other": {".validate": false}
+      }
+    },
+    "realtimeMatches": {
+      "$matchId": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && newData.child('hostId').val() == auth.uid && root.child('realtimeRooms').child(newData.child('roomCode').val()).child('hostId').val() == auth.uid && root.child('realtimeRooms').child(newData.child('roomCode').val()).child('state/phase').val() == 'finished' && root.child('realtimeRooms').child(newData.child('roomCode').val()).child('state/matchId').val() == $matchId",
+        ".validate": "newData.hasChildren(['roomCode','hostId','result'])",
+        "roomCode": {".validate": "newData.isString() && newData.val().matches(/^[A-Z2-9]{5}$/)"},
+        "hostId": {".validate": "newData.isString()"},
+        "result": {".validate": "newData.isString() && newData.val().length <= 65536"},
+        "$other": {".validate": false}
+      }
+    },
+    "game": {
+      "rooms": {
+        ".read": false,
+        ".write": false,
+        ".indexOn": ["phase"]
+      },
+      "matches": {
+        ".read": false,
+        ".write": false,
+        ".indexOn": ["status"]
+      }
+    }
+  }
+}

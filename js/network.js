@@ -1,5 +1,6 @@
 "use strict";
 window.TinyRacersNetwork=(()=>{
+  if(window.TinyRacersFirebaseConfig&&/\.(web\.app|firebaseapp\.com)$/.test(location.hostname))return window.TinyRacersRealtimeNetwork(window.TinyRacersFirebaseConfig);
   let socket=null,playerId=null,room=null,offset=0,timer=null,lastReply=0;
   const handlers={state:[],notice:[],disconnect:[],connection:[]};
   const emit=(event,value)=>handlers[event].forEach((fn)=>fn(value));
@@ -9,8 +10,10 @@ window.TinyRacersNetwork=(()=>{
   }
   function connect(type,name,code=""){
     if(location.protocol==="file:"){emit("notice","Obre el joc des del servidor: http://localhost:3000.");return;}
+    if(!window.TinyRacersBackendURL&&/\.(web\.app|firebaseapp\.com)$/.test(location.hostname)){emit("notice","El mode en grup està pendent de connectar el servidor de curses. Pots jugar en solitari.");return;}
     leave();emit("connection",true);
-    const connection=new WebSocket(`${location.protocol==="https:"?"wss:":"ws:"}//${location.host}/ws`);socket=connection;
+    const endpoint=new URL("/ws",window.TinyRacersBackendURL||location.href);endpoint.protocol=endpoint.protocol==="https:"?"wss:":"ws:";
+    const connection=new WebSocket(endpoint.href);socket=connection;
     connection.addEventListener("open",()=>{
       if(socket!==connection)return;
       send({type,name,code});lastReply=Date.now();send({type:"ping",sentAt:Date.now()});

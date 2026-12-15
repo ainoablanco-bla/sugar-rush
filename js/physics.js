@@ -121,10 +121,10 @@
     for(const runner of runners)move(track,runner,runner.bot?botInput(track,runner,dt):runner.input,dt,elapsed);
     rules.registerFinishes(runners);
   }
-  function createSimulation(track,runners,{soloPlayerId=null}={}) {
+  function createSimulation(track,runners,{soloPlayerId=null,initialElapsed=0}={}) {
     if(soloPlayerId===null)for(const runner of runners)delete runner.speedAssist;
     const assistance=soloPlayerId===null?null:createSoloAssistance(runners,soloPlayerId);
-    let remaining=0,ticks=0;
+    let remaining=0,ticks=Math.round(initialElapsed/settings.fixedStep);
     const previous=runners.map(r=>({...r.pose})),display=runners.map(r=>({...r,pose:{...r.pose}}));
     return {advance(dt){
       // Retain fractional time: rendering and server scheduling use identical steps.

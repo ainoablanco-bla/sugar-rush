@@ -145,7 +145,7 @@
     if(newMatch){track=T.createTrack(room.trackChoice.environment,room.trackChoice.seed);networkView.reset();renderer?.reset();lastLegend="";keys.clear();previousTime=null;$("arrival-notice").hidden=true;$("results-body").replaceChildren();$("race-track").textContent=track.name;$("race-status").textContent="Prepara't per sortir. Tres voltes al mateix circuit.";show("race");$("game").focus({preventScroll:true});tell("");}
     networkView.push(runners,elapsed,performance.now()/1000);
     // Keep disconnected runners on the map and in the final standings.
-    if(previousRoom?.phase==="countdown"&&phase==="racing"){keys.clear();$("race-status").textContent="Som-hi! El servidor valida les tres voltes.";}
+    if(previousRoom?.phase==="countdown"&&phase==="racing"){keys.clear();$("race-status").textContent=N.transport==="realtime"?"Som-hi! L'amfitrió sincronitza les tres voltes.":"Som-hi! El servidor valida les tres voltes.";}
     updateArrival();
   });
   N.on("notice",tell);

@@ -21,6 +21,7 @@ window.TinyRacersLobby=(()=>{
     if(key===lastKey)return;lastKey=key;
     $("room-code").textContent=room.code;$("room-count").textContent=`${room.players.length} / 4`;
     $("host-label").textContent=host?"Ets l'amfitrió. Tria el circuit i espera que tothom estigui a punt.":`L'amfitrió és ${room.players.find((p)=>p.id===room.hostId)?.name}. El circuit es comparteix amb tothom.`;
+    if(N.transport==="realtime")$("host-label").textContent+=host?" Coordines la partida. Mantén la pestanya oberta durant la cursa.":" La partida se sincronitza amb l'amfitrió.";
     $("participants").replaceChildren();
     for(const p of room.players){
       const li=document.createElement("li"),name=document.createElement("strong"),badge=document.createElement("span"),selection=document.createElement("span"),ready=document.createElement("span");

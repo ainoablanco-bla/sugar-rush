@@ -8,9 +8,9 @@ const catalog=require("./js/catalog.js");
 const tracks=require("./js/track.js");
 const physics=require("./js/physics.js");
 const rules=require("./js/race.js");
-const publicFiles=["index.html","css/styles.css",...["catalog","track","race","physics","presentation","wallet","renderer2d","network","lobby","game"].map((name)=>`js/${name}.js`)];
+const publicFiles=["index.html","backend-config.js","css/styles.css",...["catalog","track","race","physics","presentation","wallet","renderer2d","firebase-client","network-firebase","network","lobby","game"].map((name)=>`js/${name}.js`)];
 const mime={".html":"text/html",".css":"text/css",".js":"text/javascript"};
-function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScale=1,raceLimitSeconds=240}={}) {
+function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScale=1,raceLimitSeconds=240,persistence=null}={}) {
   const rooms=new Map(),matches=new Map();
   const server=http.createServer(async(req,res)=>{
     let url;
@@ -20,13 +20,13 @@ function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScal
     if(match){const data=matches.get(match[1]);res.writeHead(data?200:404,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}).end(req.method==="HEAD"?undefined:JSON.stringify(data||{error:"No s'ha trobat aquesta partida."}));return;}
     const file=url.pathname.slice(1)||"index.html";
     if(!publicFiles.includes(file)){res.writeHead(404).end("No s'ha trobat aquest recurs.");return;}
-    try{const content=await fs.readFile(path.join(__dirname,file));res.writeHead(200,{"Content-Type":`${mime[path.extname(file)]}; charset=utf-8`,"Cache-Control":"no-store"}).end(req.method==="HEAD"?undefined:content);}
+    try{const content=await fs.readFile(path.join(__dirname,"public",file));res.writeHead(200,{"Content-Type":`${mime[path.extname(file)]}; charset=utf-8`,"Cache-Control":"no-store"}).end(req.method==="HEAD"?undefined:content);}
     catch{res.writeHead(500).end("No s'ha pogut carregar el joc.");}
   });
   const wss=new WebSocketServer({noServer:true,maxPayload:4096});
   server.on("upgrade",(req,socket,head)=>{
     if(req.url!=="/ws"){socket.destroy();return;}
-    if(req.headers.origin){try{if(new URL(req.headers.origin).host!==req.headers.host){socket.destroy();return;}}catch{socket.destroy();return;}}
+    if(req.headers.origin){try{const origin=new URL(req.headers.origin);if(origin.host!==req.headers.host&&!(process.env.ALLOWED_ORIGINS||"").split(",").includes(origin.origin)){socket.destroy();return;}}catch{socket.destroy();return;}}
     wss.handleUpgrade(req,socket,head,(ws)=>wss.emit("connection",ws));
   });
   const send=(socket,message)=>{if(socket.readyState===WebSocket.OPEN&&socket.bufferedAmount<131072)socket.send(JSON.stringify(message));};
@@ -38,7 +38,7 @@ function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScal
   }
   function save(room){if(room.matchId){matches.set(room.matchId,result(room));if(matches.size>200)matches.delete(matches.keys().next().value);}}
   function snapshot(room){return {type:"state",serverTime:Date.now(),room:{code:room.code,hostId:room.hostId,phase:room.phase,trackChoice:room.trackChoice,matchId:room.matchId,startAt:room.startAt,elapsed:room.elapsed||0,players:[...room.players.values()].map(({socket,lastInputAt,...p})=>p),runners:(room.runners||[]).map(physics.serialize),result:room.matchId?result(room):null}};}
-  function publish(room){save(room);const state=snapshot(room);for(const p of room.players.values())send(p.socket,state);}
+  function publish(room){save(room);const state=snapshot(room);persistence?.save(state.room);for(const p of room.players.values())send(p.socket,state);}
   function notice(room,message){for(const p of room.players.values())send(p.socket,{type:"notice",message});}
   function maybeFinish(room){
     if(room.phase!=="racing")return;
@@ -55,7 +55,7 @@ function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScal
       const previous=room,runner=previous.runners?.find((r)=>r.id===player.id);
       if(runner){runner.connected=false;runner.pose.speed=0;}
       previous.players.delete(player.id);
-      if(previous.players.size===0){save(previous);rooms.delete(previous.code);}
+      if(previous.players.size===0){save(previous);persistence?.save(snapshot(previous).room);persistence?.remove(previous.code);rooms.delete(previous.code);}
       else{if(previous.hostId===player.id)previous.hostId=previous.players.keys().next().value;notice(previous,`${player.name} ha sortit de la sala.`);maybeFinish(previous);publish(previous);}
       room=null;player=null;
     }
@@ -134,10 +134,12 @@ function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScal
     }
   },tickMs);
   const heartbeat=setInterval(()=>{for(const socket of wss.clients){if(!socket.alive){socket.terminate();continue;}socket.alive=false;socket.ping();}},heartbeatMs);
-  return {server,async close(){clearInterval(tick);clearInterval(heartbeat);for(const s of wss.clients)s.terminate();wss.close();await new Promise((resolve)=>server.close(resolve));}};
+  return {server,async close(){clearInterval(tick);clearInterval(heartbeat);for(const s of wss.clients)s.terminate();wss.close();await new Promise((resolve)=>server.close(resolve));await persistence?.close();}};
 }
 if(require.main===module){
-  const game=createGameServer();const port=Number(process.env.PORT||3000);
+  const persistence=process.env.FIREBASE_DATABASE_URL?require("./firebase-store.cjs").createFirebaseStore(process.env.FIREBASE_DATABASE_URL):null;
+  const game=createGameServer({persistence});const port=Number(process.env.PORT||3000);
+  for(const signal of ["SIGTERM","SIGINT"])process.once(signal,()=>game.close().then(()=>process.exit(0)));
   game.server.on("error",(error)=>{console.error(`No s'ha pogut iniciar el servidor: ${error.code==="EADDRINUSE"?"el port ja està ocupat.":error.message}`);process.exitCode=1;game.close();});
   game.server.listen(port,"0.0.0.0",()=>console.log(`Tiny Racers: http://localhost:${port} · Altres equips: http://IP_DEL_SERVIDOR:${port}`));
 }

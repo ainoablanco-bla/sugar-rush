@@ -1,0 +1,9 @@
+node_modules
+.git
+.agents
+.firebase
+.tmp
+.env
+.env.*
+*.log
+tests
