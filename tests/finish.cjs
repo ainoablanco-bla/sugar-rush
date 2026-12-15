@@ -7,9 +7,9 @@ function humanLineInput(track, runner) {
     const ahead=(obstacle.distance-near.along+track.length)%track.length;
     if(ahead<160||ahead>track.length-50){offset=-Math.sign(obstacle.offset)*32;break;}
   }
-  const target=track.pointAt(near.along+60,offset);
+  const target=track.pointAt(near.along+110,offset);
   const error=P.angleDiff(Math.atan2(target.y-runner.pose.y,target.x-runner.pose.x),runner.pose.angle);
-  return {throttle:runner.pose.speed>162?-.5:1,steer:Math.max(-1,Math.min(1,error*1.9))};
+  return {throttle:1,steer:Math.max(-1,Math.min(1,error*1.9))};
 }
 for(const delay of [0,20])test(delay?"el jugador arriba després d'un bot amb temps i posició conservats":"regressió: tres voltes per la línia que perdia el control 29",()=>{
   const track=T.createTrack("galetes",1);

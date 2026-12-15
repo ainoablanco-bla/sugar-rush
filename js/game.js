@@ -53,7 +53,7 @@
   function startSolo(){
     mode="solo";track=T.createTrack(environment,seed);matchId=newRaceId();renderedResultId=null;elapsed=0;countdown=3;phase="countdown";firstFinishAt=null;localId="J1";lastLegend="";previousTime=null;keys.clear();$("arrival-notice").hidden=true;$("results-body").replaceChildren();
     runners=[P.createRunner(track,{id:localId,number:1,name:"Tu",characterId,carId}),...[2,3,4].map((number)=>P.createRunner(track,{id:`B${number-1}`,number,name:`Pilot automàtic ${number-1}`,bot:true,characterId:C.characters[(C.characters.findIndex((c)=>c.id===characterId)+number-1)%4].id,carId:C.cars[(C.cars.findIndex((c)=>c.id===carId)+number-1)%4].id}))];
-    simulation=P.createSimulation(track,runners);
+    simulation=P.createSimulation(track,runners,{soloPlayerId:localId});
     displayRunners=runners;show("race");$("game").focus({preventScroll:true});$("race-track").textContent=track.name;tell("");$("race-status").textContent="Tres voltes al mateix circuit. Prepara't per sortir.";
   }
   const input=()=>runners.find((r)=>r.id===localId)?.race.finished?{throttle:0,steer:0}:({throttle:Number(keys.has("KeyW")||keys.has("ArrowUp"))-Number(keys.has("KeyS")||keys.has("ArrowDown")),steer:Number(keys.has("KeyD")||keys.has("ArrowRight"))-Number(keys.has("KeyA")||keys.has("ArrowLeft"))});

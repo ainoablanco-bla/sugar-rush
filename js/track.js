@@ -74,6 +74,8 @@
     const passPoints=Array.from({length:Math.ceil(length/32)-1},(_,i)=>pointAt((i+1)*length/Math.ceil(length/32)));
     const track={id:environment,environment,seed,name:catalog.getEnvironment(environment).name,width:1700,height:environment==="bosc"?1600:1280,points,segments,length,roadHalfWidth:halfWidth,pointAt,nearest,obstacles,grid,passPoints,start:grid[0],finish:pointAt(0),
       canPlaceKart:(x,y,radius=kartRadius)=>nearest({x,y}).distance<=halfWidth-radius,
+      // A slow 32-unit shoulder permits recovery; only the road validates progress.
+      canDriveKart:(x,y,radius=kartRadius)=>nearest({x,y}).distance<=halfWidth+32-radius,
       solidBetween,
       chocolateBetween:(from,to,radius=kartRadius)=>obstacles.some((o)=>o.type==="xocolata" && projection(o,from,to).distance<o.radius+radius)};
     track.validation=validate(track);

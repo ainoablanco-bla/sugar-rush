@@ -685,3 +685,79 @@ Les curses de navegador descrites són automatitzades, no conducció manual d'un
 - `npm.cmd run test:browser:full`: dues curses completes amb teclat automatitzat en Chrome, victòria en **62,47 s** i quarta posició amb sortida retardada en **82,53 s**. Tres voltes, arribada única, immobilitat després de meta, reinici i saldo correctes. També supera la cursa multijugador de dos contextos, confirmació del premi, missatges repetits, recàrrega i moviment reduït.
 
 Les comprovacions de navegador són automatitzades amb Chrome local. La conducció manual i una LAN física entre dispositius continuen pendents.
+
+## Velocitat arcade i servidor antic detectat · 14 de desembre de 2026
+
+### Diagnosi i canvi físic
+
+La configuració del codi era de 174 unitats/s i 115 unitats/s². El fregament de 65 només actuava sense accelerador. Els bots tenien, a més, un objectiu separat de 153,6 que baixava linealment amb el gir de la carretera; no utilitzaven tota la màxima en recta.
+
+S'ha comprovat també el servidor que ja escoltava al port 3000, amb una sala de prova aïllada de dos clients. Tot i servir el fitxer actualitzat, el procés de Node encara tenia carregada la física antiga: els dos cotxes quedaven limitats a **145**. No hi havia connexions actives quan s'ha verificat el procés `node server.js` propietari del port i s'ha reiniciat amb el codi d'aquest projecte. La mateixa prova posterior confirma **261 per als dos clients** a 2,4 segons de cursa. Les sales de prova s'han tancat. El servidor queda executant-se en segon pla i sense finestra; logs locals a `.tmp/arcade-server*.log`.
+
+| Paràmetre compartit | Configuració anterior | Nova |
+| --- | ---: | ---: |
+| Màxima en carretera, unitats/s | 174 | 261 (+50 %) |
+| Acceleració, unitats/s² | 115 | 120 |
+| Temps físic fins a la màxima des de repòs | 1,525 s amb passos de 25 ms | 2,175 s |
+| Frenada, unitats/s² | 240 | 420 |
+| Gir, radians/s | 2,75 | 3,9 |
+| Fregament sense accelerador, unitats/s² | 65 | 65 |
+| Xocolata, unitats/s | 57,6 | 57,6 |
+| Fora de pista | Aturada al límit | Franja de 32 unitats a 85; aturada al límit exterior |
+
+S'elimina la màxima objectiu separada dels bots. Ara calculen una velocitat de revolt segons la curvatura, el gir disponible i la distància de frenada abans del revolt, i poden arribar a la mateixa màxima de 261 que els humans. Els paràmetres són els mateixos en solitari i servidor; no s'han canviat la càmera ni el ritme del rellotge de joc.
+
+La franja exterior permet tornar a la carretera. Els punts de control i meta continuen exigint moviments dins de la carretera i la recuperació desa només posicions segures de carretera. S'han verificat diverses línies laterals lliures: no reben el límit de xocolata ni d'exterior per error.
+
+### Mesura de la mateixa recta
+
+Galetes, variant 1, mateixa posició inicial de la parrilla, accelerador premut i sense gir; es mesuren **300 unitats reals de desplaçament**.
+
+| Condició | Abans, màxima 174 | Després, màxima 261 |
+| --- | ---: | ---: |
+| Des de repòs, conducció amb teclat en Chrome | 2,468 s | 2,224 s |
+| Temps de paret observat en Chrome | 2,457 s | 2,232 s |
+| Sortida a màxima, mateixa geometria i física | 1,724 s | 1,149 s |
+
+Les mesures des de repòs inclouen l'acceleració; la reducció és d'aproximadament el 10 %. A velocitat màxima, el mateix tram tarda un terç menys, corresponent a un 50 % més de distància per segon. Les dades són a `.tmp/straight-before-browser.json`, `.tmp/straight-after-browser.json` i `.tmp/straight-physics.json`. La mesura de navegador i la sala de dos clients s'executen a temps real, sense `timeScale` de prova.
+
+### Verificació executada
+
+- **33 proves superades per grups**: deu de lògica/carretera, sis de velocitat, tres d'arribada, sis de monedes i vuit de servidor. Es comproven 2,175 s d'acceleració, frenada anticipada, límits de superfície, sortida i retorn de l'exterior, absència de progrés a l'exterior, col·lisions contínues, controls i tres metes a 261. Client i servidor mantenen resultats idèntics a 20, 30, 60, 120 i 144 FPS i amb intervals irregulars.
+- **60 bots en quinze variants dels cinc circuits**: tots completen tres voltes, arriben a 261, no surten de la carretera, no xoquen i no activen recuperacions. El primer grup de simulacions queda a `.tmp/arcade-bots-first.json`.
+- **Cinc curses WebSocket**, de dos o quatre clients: tres voltes de tots els participants i coincidència de classificació, temps, guanyador, premi i endpoint. El controlador de proves amb el rellotge multiplicat per deu no reaccionava prou sovint a aquesta velocitat i va fallar; s'ha reduït l'acceleració de les proves Node a tres i s'han repetit els vuit casos de servidor amb èxit. Aquest ajust és només de proves.
+- `node tests/speed-browser.cjs --baseline` abans del canvi i `node tests/speed-browser.cjs` després: recta real amb teclat, acord entre temps físic i rellotge real i dues persones a la màxima del servidor, sense errors de consola o recursos. Disponible com a `npm.cmd run test:browser:speed`.
+- `npm.cmd run test:browser:full`, versió final amb **servidor a temps real**: jugador primer en **37,89 s** i quart amb sortida retardada en **57,88 s**. Tres voltes, controls, meta única, immobilitat després d'arribar, premi únic, derrota, reinici i recàrrega correctes. Dos contextos independents completen també la cursa multijugador, amb confirmació del premi, missatges repetits i moviment reduït correctes.
+- El primer conductor de teclat automatitzat amb mirada massa llarga i esquiva tardana va topar amb un sòlid. La col·lisió el va aturar, sense travessar-lo. S'ha ajustat la mirada i l'esquiva gradual del conductor de proves, i s'han repetit les curses completes amb èxit; no s'han alterat voltes, posicions ni resultat per forçar-les.
+- Comprovació de sintaxi dels scripts modificats i `git diff --check` correctes. Es mantenen Canvas 2D, interfície en català, cinc ambients, seleccions, sales, monedes i la resta de funcionalitats.
+
+Les proves de navegador són automatitzades. No s'ha fet conducció manual ni una prova LAN entre dispositius físics. Cal recarregar qualsevol pestanya del joc que encara tingui el JavaScript anterior en memòria.
+
+## Ajust dinàmic de velocitat en solitari · 15 de desembre de 2026
+
+### Regles i implementació
+
+- `startSolo` activa explícitament l'ajuda per a un jugador humà i tres bots. La simulació del servidor continua sense aquesta opció; els corredors multijugador no tenen estat de bonus i mantenen la base de 261 unitats/s.
+- La mateixa classificació del HUD, ordenada per arribades, voltes i controls validats, determina la posició del jugador abans de cada pas físic. No s'utilitzen coordenades ni projeccions sense validar per concedir ajuda.
+- Si l'humà és primer, la màxima objectiu dels tres bots és **326,25 (+25 %)**; si deixa de ser primer, és **261**. L'humà té objectius de **261, 274,05, 287,10 i 300,15** segons sigui primer, segon, tercer o quart.
+- Cada objectiu es calcula sobre la base original capturada de 261. Mai es multiplica la velocitat anterior. Quan canvia la posició, el límit actual s'interpola cap al nou objectiu durant **un segon**, tant a l'alça com a la baixa. Amb l'accelerador premut, la baixada del límit redueix progressivament la velocitat real.
+- Els canvis de posició durant una transició parteixen del límit actual i creen una transició nova. No sumen percentatges ni produeixen sobrepassaments. Cada corredor deixa d'actualitzar el bonus quan arriba; una cursa nova inicialitza tots els límits a 261 i tots els multiplicadors a 1.
+- La xocolata conserva el límit de 57,6 i l'exterior el de 85. La frenada dels bots continua depenent de la curvatura i la distància disponible, encara que tinguin bonus; l'anticipació d'obstacles permet una mica més de distància quan la màxima creix.
+- A 326,25 unitats/s, un pas de 25 ms podria recórrer 8,15625 unitats, superant el límit de 8 del validador. Ara es divideixen els moviments que superarien 7 unitats en subpassos. Es manté el rebuig de salts de posició, les col·lisions contínues i el temps real; s'aturen els subpassos en col·lisionar o arribar. La física sense bonus conserva els passos previs.
+- Es manté el dibuix Canvas 2D i la interfície en català. L'estat de bonus només s'exposa als diagnòstics del solitari per comprovar-ne els límits.
+
+### Proves executades
+
+- `npm.cmd test`: **43 proves superades**, incloent les deu noves de `tests/solo-assistance.cjs`, les regressions de carretera, velocitat, arribada i monedes, i els vuit casos de servidor amb curses als cinc circuits.
+- Seqüència de posicions **1 → 2 → 3 → 4 → 3 → 2 → 1**, amb objectius correctes per al jugador i bots en tots dos sentits. Es verifica que una volta validada prevalgui sobre la posició física i que unes coordenades avançades no concedeixin una primera posició.
+- Transicions de mig segon i un segon amb valors esperats. Retirada del bonus d'un bot que circula a 326,25, amb accelerador premut: el límit i la velocitat baixen fins a 261 sense una retallada instantània. El jugador passa al límit corresponent a la nova posició.
+- **20.000 actualitzacions** amb canvis ràpids de classificació: el jugador sempre queda entre 261 i 300,15 i els bots entre 261 i 326,25. Tornar a primer retira l'ajuda del jugador; tornar a quart deixa el seu objectiu exactament en 300,15.
+- Congelació individual del bonus després d'arribar, reinici a zero i eliminació de qualsevol estat d'ajuda en crear una simulació sense l'opció de solitari.
+- Xocolata i exterior amb bonus màxim, frenada dels bots abans dels revolts, controls i meta a 326,25, col·lisió sense travessar el sòlid i subpassos de com a màxim 7 unitats.
+- Mateix resultat de la simulació amb ajuda a **20, 30, 60, 120 i 144 FPS**. Curses amb ajuda als **cinc circuits**, amb canvis de classificació, tots els corredors acabant tres voltes, sense bloquejos ni recuperacions.
+- `npm.cmd run test:browser:full`: dues curses completes de Chrome amb teclat automatitzat. En la primera, el jugador arriba **segon en 36,72 s**; es comproven pujades i baixades reals de posició i límits sempre acotats. En la segona, surt amb retard i arriba **quart en 53,44 s**. Bonus congelat després de meta, una única arribada, tres voltes, reinici sense bonus, recàrrega i saldo correctes. Dos contextos independents completen també una cursa multijugador sense estat d'ajuda, amb resultat coherent, premi només al guanyador, missatges repetits i moviment reduït correctes. Sense errors de consola o recursos.
+- `npm.cmd run test:browser:speed`: la recta amb teclat manté límits vàlids i el rellotge real; la sala de dos clients confirma **261 i 261**, sense estat d'ajuda, a 2,25 segons de cursa.
+- La prova de navegador anterior pressuposava una victòria en la primera cursa. Amb els bots més ràpids mentre l'humà lidera, aquell resultat ja no està garantit. La prova comprova ara la classificació i el premi reals, sense canviar les regles ni forçar una victòria. El controlador de teclat utilitza el límit dinàmic del jugador, evitant frenar-lo artificialment a la base de 261.
+- Comprovació de sintaxi dels scripts modificats i `git diff --check` correctes. README actualitzat amb la taula de bonus i la distinció entre solitari i multijugador.
+
+Les curses de navegador descrites són automatitzades en Chrome local; no substitueixen una partida manual ni una LAN física. Cal recarregar la pàgina per carregar el nou codi de solitari.

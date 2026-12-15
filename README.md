@@ -35,6 +35,19 @@ El mode solitari també es pot obrir des d'`index.html`; les sales requereixen e
 
 Els botons **Enrere** conserven les seleccions. Des dels resultats, **Torna a jugar** permet tornar a triar; **Menú principal** torna a l'inici.
 
+## Ajust de velocitat en solitari
+
+La classificació per voltes i controls validats regula la màxima durant la cursa. Si el jugador va primer, els tres bots tenen un **25 % addicional**: 326,25 unitats/s sobre la base de 261. Quan el jugador deixa de ser primer, tornen progressivament a 261. El jugador té aquesta màxima objectiu:
+
+| Posició | Bonus | Màxima, unitats/s |
+| --- | --- | ---: |
+| 1a | Cap | 261 |
+| 2a | +5 % | 274,05 |
+| 3a | +10 % | 287,10 |
+| 4a | +15 % | 300,15 |
+
+Cada canvi s'interpola durant un segon, incloent la reducció de velocitat si el límit baixa. Els percentatges sempre es calculen sobre 261; no s'acumulen. El bonus de cada pilot es congela en arribar i tots comencen de zero en una nova cursa. La xocolata i l'exterior mantenen els seus límits; els bots continuen frenant abans dels revolts i esquivant els obstacles. El multijugador conserva la base de 261 i no activa aquesta ajuda.
+
 ## Correcció de l'arribada i retorn a 2D
 
 En la versió anterior dels mapes es va reproduir el problema conduint el jugador amb esdeveniments de teclat en Chrome: tres voltes físiques deixaven només una volta registrada i el control 29 pendent. La traça de la Vall de les Galetes d'aquella versió mostrava que, als 10,35 segons, el mateix moviment travessava els controls 28 i 29, però el validador només en registrava un. Aquesta correcció es conserva amb els cinc traçats nous.
@@ -94,9 +107,15 @@ El generador valida la parrilla, el pas al voltant dels sòlids, un radi interio
 
 Hi ha bassals de xocolata que limiten la velocitat només mentre s'hi passa, i galetes i caramels sòlids. Es pot girar en contacte i retrocedir per separar-se'n. La física es calcula en passos de com a màxim 25 ms per evitar travessar obstacles entre fotogrames.
 
-La velocitat màxima és **174 unitats/s (+20 %)** i l'acceleració, **115 unitats/s² (+15 %)**. La frenada passa a 240 unitats/s² i el gir a 2,75 radians/s. La xocolata limita a 57,6 unitats/s, conservant la proporció anterior respecte a la carretera; la marxa enrere continua limitada a 48. Les vores de la carretera continuen aturant el kart: no hi ha conducció exterior amb un límit de velocitat propi.
+La velocitat màxima és **261 unitats/s (+50 % respecte de 174)** i l'acceleració, **120 unitats/s²**: s'arriba a la màxima des de repòs en **2,175 s**. La frenada és de 420 unitats/s² i el gir de 3,9 radians/s. El fregament de 65 unitats/s² només s'aplica en deixar l'accelerador. Jugador, bots i servidor comparteixen tots aquests paràmetres; els bots poden arribar a 261 en recta i anticipen la frenada segons la curvatura i la distància disponible.
 
-Solitari i servidor executen la mateixa simulació amb passos fixos de **25 ms** i acumulen el temps sobrant entre fotogrames. Un pas a màxima velocitat recorre 4,35 unitats; les col·lisions comproven tot el segment, també en entrar a la xocolata. Els bots anticipen abans els obstacles i els revolts, amb més distància de mirada i velocitat objectiu ajustada al revolt.
+La xocolata continua limitada a **57,6 unitats/s** i la marxa enrere a 48. Una franja exterior de 32 unitats permet recuperar la traçada a **85 unitats/s**; el límit exterior atura el kart. Els controls i voltes només validen moviments dins de la carretera. La carretera lliure, incloent les línies laterals on hi cap el kart, conserva tota la velocitat.
+
+**Després de modificar la física, cal reiniciar Node i recarregar la pàgina.** El servidor carrega el mòdul en arrencar; servir el fitxer JavaScript nou no actualitza la física que ja té en memòria. En aquesta revisió s'ha detectat i reiniciat un procés local que encara limitava les sales a 145 unitats/s, tot i servir el fitxer amb la configuració nova. La sala local actual s'ha tornat a mesurar a 261.
+
+Solitari i servidor executen la mateixa simulació amb passos fixos de **25 ms** i acumulen el temps sobrant entre fotogrames. Un pas a la màxima base recorre 6,525 unitats. Si el bonus fa superar 7 unitats en un pas, el moviment es divideix en subpassos per conservar les col·lisions i el validador de controls; el límit de rebuig de salts de posició continua en 8. Les col·lisions comproven tot el segment, també en entrar a la xocolata. El rellotge de joc funciona a velocitat real i la càmera no modifica les distàncies recorregudes.
+
+**Mesura de la mateixa recta de 300 unitats**, a Galetes variant 1, accelerador premut i sense gir: en Chrome, des de repòs, **2,468 s abans → 2,224 s ara**. La mesura física de la mateixa recta amb sortida a velocitat màxima passa de **1,724 s → 1,149 s**. El primer cas inclou l'acceleració; el segon reflecteix l'augment del 50 % de distància recorreguda per segon. Una sala de dos navegadors amb servidor a temps real confirma **261 unitats/s per a tots dos**.
 
 Els tres pilots automàtics fan servir el mateix accelerador, fre, gir, límits de carretera, xocolata, col·lisions i validador de voltes que el jugador. Anticipen els revolts amb punts del traçat, regulen la velocitat i trien un desplaçament lateral per esquivar els obstacles. No s'actualitzen directament a una posició avançada del circuit. La recuperació per bloqueig retorna al darrer punt segur ja assolit i no modifica voltes ni punts de pas.
 
@@ -134,14 +153,17 @@ L'identificador de partida és únic entre sales. Les dades es guarden en memòr
 ```powershell
 npm.cmd test
 npm.cmd run test:browser
+npm.cmd run test:browser:speed
 npm.cmd run test:browser:full
 ```
 
-`npm.cmd test` executa **31 proves**: deu de lògica i carretera, quatre de velocitat i passos fixos, tres d'arribada, sis de monedes i vuit de servidor. Inclou l'amplada física, col·lisions i un avançament, 150 variants sense solapaments, seleccions, arribada i reinici. Quatre bots completen tres voltes en quinze variants dels cinc ambients, sense col·lisions ni recuperacions. Es comproven obstacles, controls i meta a 174 unitats/s, i resultats idèntics entre client i servidor a 20, 30, 60, 120 i 144 FPS i amb intervals irregulars. Es verifiquen premi únic, derrota, abandonament, recàrrega, missatges repetits, falta de confirmació, pestanyes concurrents i error d'emmagatzematge. Sales amb **dos o quatre clients als cinc circuits** completen curses, comparen resultats i confirmen el premi només al guanyador. Els sockets són reals; el temps de simulació dels servidors de prova s'accelera.
+`npm.cmd test` executa **43 proves**: deu de lògica i carretera, sis de velocitat i passos fixos, deu d'ajuda en solitari, tres d'arribada, sis de monedes i vuit de servidor. Inclou l'amplada física, col·lisions i un avançament, 150 variants sense solapaments, seleccions, arribada i reinici. Quatre bots completen tres voltes en quinze variants dels cinc ambients, sense col·lisions, sortides de pista ni recuperacions, i tots arriben a la mateixa màxima base que el jugador. Es comproven controls, meta, obstacles, frenada i superfície a velocitat base i amb bonus, canvis de posició en tots dos sentits, transició d'un segon, 20.000 actualitzacions sense acumulació, reinici i congelació en arribar. Curses amb ajuda completen els cinc circuits sense bloquejos. Els resultats són idèntics a 20, 30, 60, 120 i 144 FPS. Es verifiquen premi únic, derrota, abandonament, recàrrega, missatges repetits, falta de confirmació, pestanyes concurrents i error d'emmagatzematge. Sales amb **dos o quatre clients als cinc circuits** completen curses, comparen resultats i confirmen el premi només al guanyador. Els sockets són reals; aquestes proves de curses llargues acceleren el temps del servidor de prova.
+
+`npm.cmd run test:browser:speed` mesura la recta amb teclat en Chrome i comprova la màxima de dos clients humans en una sala. Tant el navegador com el servidor avancen en **temps real**, sense accelerar el rellotge. Desa la mesura a `.tmp/straight-after-browser.json`. Amb `node tests/speed-browser.cjs --baseline`, es pot desar una mesura prèvia abans de canviar la física.
 
 Les proves de navegador utilitzen Chrome o Edge reals en mode sense finestra amb un perfil separat sota `.tmp/`. Necessiten un navegador ja instal·lat; si no es troba al camí habitual, configura `BROWSER_PATH`. No descarreguen navegadors ni afegeixen dependències.
 
-La prova curta recorre les cinc seleccions, variants, miniatures, sortida, conducció, minimapa i quatre finestres connectades. Desa una comparativa a `.tmp/circuits-cinc.png`. La prova completa condueix **dues curses reals de navegador amb esdeveniments de teclat**, una amb victòria i una amb derrota; comprova les 100 monedes una sola vegada, reinici, recàrrega, celebració i saldo del menú. També completa una cursa de dos clients amb saldos aïllats, missatges finals repetits i moviment reduït. No altera voltes ni força `finished`. Les captures són a `.tmp/browser-*.png` i `.tmp/2d-*.png`. Aquestes comprovacions són diferents de les simulacions sense navegador i d'una partida manual.
+La prova curta recorre les cinc seleccions, variants, miniatures, sortida, conducció, minimapa i quatre finestres connectades. Desa una comparativa a `.tmp/circuits-cinc.png`. La prova completa condueix **dues curses reals de navegador amb esdeveniments de teclat** i comprova canvis reals de posició en tots dos sentits, bonus acotats, congelació en arribar, reinici, recàrrega i saldo del menú. El premi es contrasta amb la classificació real de cada cursa. També completa una cursa de dos clients sense ajuda, amb saldos aïllats, premi només al guanyador, missatges finals repetits i moviment reduït. No altera voltes ni força `finished`. Les captures són a `.tmp/browser-*.png` i `.tmp/2d-*.png`. Aquestes comprovacions són diferents de les simulacions sense navegador i d'una partida manual.
 
 **Limitacions de verificació:** no s'ha jugat manualment tota la cursa ni s'ha provat una xarxa física entre dos o quatre ordinadors. Les finestres de Chrome i els clients WebSocket de les proves s'executen en un únic ordinador. Queden pendents Wi-Fi real, tallafoc, navegadors diferents i validació amb lector de pantalla.
 

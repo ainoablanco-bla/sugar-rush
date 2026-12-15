@@ -59,7 +59,7 @@ test("desconnexió de l'amfitrió: nou amfitrió i cursa sense bloqueig",async(t
   b.send({type:"rematch"});await until(()=>b.room.phase==="lobby");assert.equal(b.room.players.length,1);assert.equal(b.room.players[0].ready,false);
 });
 for(const [environment,count] of [["galetes",2],["xocolata",4],["llaminadures",2],["port",2],["bosc",4]]) test(environment+": "+count+" clients completen tres voltes autoritatives i comparteixen guanyador i temps",async(t)=>{
-  const f=await fixture(t,{countdownMs:20,timeScale:10}),all=await Promise.all(Array.from({length:count},()=>f.client()));
+  const f=await fixture(t,{countdownMs:20,timeScale:3}),all=await Promise.all(Array.from({length:count},()=>f.client()));
   all[0].send({type:"create",name:"Pilot 1"});await until(()=>all[0].room);const code=all[0].room.code;
   for(let i=1;i<count;i++){all[i].send({type:"join",code,name:"Pilot "+(i+1)});await until(()=>all[i].room);}
   all[0].send({type:"track",environment,seed:73});await until(()=>all.every(c=>c.room.trackChoice.seed===73));

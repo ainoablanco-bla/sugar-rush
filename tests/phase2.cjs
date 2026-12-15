@@ -49,14 +49,20 @@ test("xocolata, col·lisions i separació fan servir la mateixa física",()=>{
 test("els bots completen tres voltes amb física real en variants dels cinc ambients",()=>{
   for(const e of C.environments)for(const seed of [1,73,158380]){
     const t=T.createTrack(e.id,seed),bots=[1,2,3,4].map((number)=>P.createRunner(t,{number,bot:true}));
-    let blocked=0;
+    let blocked=0,offRoad=0;const peaks=bots.map(()=>0);
     for(let i=1;i<=9600&&!bots.every((r)=>r.race.finished);i++){
       P.step(t,bots,P.settings.fixedStep,i*P.settings.fixedStep);
       blocked+=bots.filter((r)=>r.blocked).length;
+      for(const [index,bot] of bots.entries()){
+        peaks[index]=Math.max(peaks[index],bot.pose.speed);
+        offRoad+=!t.canPlaceKart(bot.pose.x,bot.pose.y);
+      }
     }
     assert(bots.every((r)=>r.race.finished),e.id+" "+seed+" "+JSON.stringify(bots.map((r)=>[r.race.laps,r.race.nextPass,r.pose])));
     assert(bots.every((r)=>r.recoveries===0),"Cap recuperació per saltar-se el recorregut.");
     assert.equal(blocked,0,e.id+" "+seed+": cap xoc amb vores ni obstacles.");
+    assert.equal(offRoad,0,e.id+" "+seed+": els bots es mantenen a la carretera.");
+    assert(peaks.every(speed=>speed===P.settings.maxSpeed),e.id+" "+seed+": tots arriben a la mateixa màxima que el jugador.");
     assert(bots.every((r)=>r.race.finishTime>t.length*3/P.settings.maxSpeed));
   }
 });
@@ -85,7 +91,8 @@ test("la carretera transitable creix un 30,6 %, amb col·lisions i espai per ava
   assert(!t.canPlaceKart(outside.x,outside.y,10));
   for(const offset of [-42,-14,14,42]){const p=t.pointAt(80,offset);assert(t.canPlaceKart(p.x,p.y,10));}
   const human=P.createRunner(t);human.pose={...expanded,speed:80};const before={...human.pose};P.move(t,human,{throttle:1,steer:0},.025,1);assert(!human.blocked);assert(Math.hypot(human.pose.x-before.x,human.pose.y-before.y)>1);
-  human.pose={...outside,speed:80};P.move(t,human,{throttle:1,steer:0},.025,1);assert(human.blocked);
+  human.pose={...outside,speed:174};P.move(t,human,{throttle:1,steer:0},.025,1);assert(!human.blocked);assert.equal(human.pose.speed,P.settings.offRoadSpeed);
+  human.pose={...t.pointAt(80,88),speed:80};P.move(t,human,{throttle:1,steer:0},.025,1);assert(human.blocked);
  }
  const t=T.createTrack("galetes",1),fast=P.createRunner(t),slow=P.createRunner(t,{id:"J2",number:2});
  fast.pose={...t.pointAt(80,-30),speed:145};slow.pose={...t.pointAt(100,30),speed:80};
