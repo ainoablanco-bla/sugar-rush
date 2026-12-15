@@ -5,9 +5,10 @@
   "description": "Curses de karts 2D amb pilots dolços i sales WebSocket per a quatre persones",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/phase2.cjs && node tests/speed.cjs && node tests/solo-assistance.cjs && node tests/finish.cjs && node tests/wallet.cjs && node tests/multiplayer.cjs",
+    "test": "node tests/phase2.cjs && node tests/speed.cjs && node tests/solo-assistance.cjs && node tests/smooth.cjs && node tests/finish.cjs && node tests/wallet.cjs && node tests/multiplayer.cjs",
     "test:browser": "node tests/browser.cjs",
     "test:browser:speed": "node tests/speed-browser.cjs",
+    "test:browser:smooth": "node tests/smooth-browser.cjs",
     "test:browser:full": "node tests/finish-browser.cjs"
   },
   "engines": {

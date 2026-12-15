@@ -761,3 +761,53 @@ Les proves de navegador són automatitzades. No s'ha fet conducció manual ni un
 - Comprovació de sintaxi dels scripts modificats i `git diff --check` correctes. README actualitzat amb la taula de bonus i la distinció entre solitari i multijugador.
 
 Les curses de navegador descrites són automatitzades en Chrome local; no substitueixen una partida manual ni una LAN física. Cal recarregar la pàgina per carregar el nou codi de solitari.
+
+## Moviment fluid, interpolació i contactes estables · 15 de desembre de 2026
+
+### Diagnosi abans de modificar la conducció
+
+S'ha instrumentat Chrome amb controls de teclat reals i registre de les posicions que rep el renderer. En una recta de Galetes, variant 1, sense col·lisions ni recuperacions, la física avançava en passos de 25 ms però el solitari dibuixava directament el darrer estat físic. Això repetia la mateixa posició entre passos, tot i continuar executant `requestAnimationFrame`.
+
+| Cadència de RAF | Fotogrames repetits abans, amb velocitat superior a 100 | Després |
+| --- | ---: | ---: |
+| 30 FPS | 0 %; alternança de passos desiguals | 0 %, passos interpolats |
+| 60 FPS | 32,9 % | 0 % |
+| 120 FPS | 66,3 % | 0 % |
+
+A velocitat base, el desplaçament màxim observat per dibuix passa d'aproximadament 13,05 a 8,7 unitats a 30 FPS, de 6,525 a 4,35 a 60, i de 6,525 a 2,175 a 120. No s'ha reduït la velocitat: ara es reparteix correctament la mateixa distància entre fotogrames. Registres inicials a `.tmp/smooth-before.json` i `.tmp/smooth-after.json`.
+
+La revisió també ha identificat aquestes fonts secundàries:
+
+- La càmera anticipava un punt obtingut del segment més proper del traçat. En canviar de segment, el seu objectiu podia variar a salts. No hi havia arrodoniment enter de coordenades.
+- En empatar voltes i controls, la classificació tornava a ordenar per número de kart, podent canviar artificialment el lideratge i el bonus. La transició del bonus ja es reiniciava només quan canviava l'objectiu; el problema eren aquests canvis artificials d'objectiu.
+- En xarxa s'acostava cada dibuix a l'últim paquet, sense interpolar una seqüència temporal de snapshots. En la primera prova del nou buffer, el rellotge ancorat a l'última recepció encara reproduïa irregularitats d'arribada. S'ha corregit el rellotge perquè no retrocedeixi i corregeixi la diferència progressivament.
+- La col·lisió descartava tot el moviment del pas ràpid. El kart podia quedar a unes dues unitats del sòlid i avançar després amb petits intents en mantenir el gas. A més, la recuperació automàtica del jugador podia recol·locar-lo després d'un bloqueig prolongat.
+- El paisatge principal ja estava desat per circuit; no es regenerava tota la geometria a cada dibuix. La base del minimapa sí que es repintava, i diversos textos del HUD es reassignaven encara que fossin iguals.
+
+### Canvis implementats
+
+- Es conserva la simulació de **25 ms**, la màxima base de **261**, els bonus de **300,15** per a l'humà i **326,25** per als bots, acceleració 120, frenada 420, gir 3,9 i límits de xocolata i exterior. No s'ha accelerat el rellotge ni disminuït la velocitat.
+- El solitari conserva els estats anterior i actual de cada kart i interpola només el dibuix amb la fracció de temps sobrant. Els angles utilitzen la diferència circular curta, incloent 359° → 0°. Les dades físiques, classificació i validador continuen sent autoritatives.
+- El temps de cada avanç es limita a 100 ms i el romanent acumulat a 125 ms. Perdre el focus o ocultar la pàgina neteja tecles i ordres; reprendre reinicia la referència temporal i l'historial visual. El solitari queda pausat; en grup el servidor continua i es resincronitza la presentació amb l'estat recent.
+- Els controls compartits filtren pedals amb una constant de **18 ms** i direcció de **35 ms**: resposta ja en el primer pas, aproximadament el 94 % del gir demanat als 100 ms. Es comprova específicament que deixar el gas continua aplicant fregament i no deixa una ordre positiva residual.
+- Els empats de progrés validat conserven l'ordre anterior. La posició estable també s'inclou als snapshots perquè HUD, ajuda i clients coincideixin. Es mantenen la transició de bonus d'un segon, la base original, la retirada del bonus i la congelació en arribar.
+- Les col·lisions busquen el primer punt segur del segment, amb marge, i aturen el kart allà. No s'eliminen sòlids, límits ni el rebuig de salts de posició. La recuperació automàtica queda reservada als bots; el jugador pot girar i retrocedir sense recol·locacions periòdiques.
+- `js/presentation.js` manté un buffer de snapshots: rivals amb marge de 75 ms, jugador local amb 25 ms i una correcció visual breu. L'extrapolació visual local queda limitada a 25 ms i s'atura si el servidor declara velocitat zero o arribada. Les ordres de teclat s'envien immediatament; cap posició dibuixada s'envia com a moviment vàlid al servidor.
+- El rellotge de reproducció de xarxa ajusta gradualment la seva diferència amb els paquets. S'ignoren snapshots antics i es limita la memòria del buffer. La prova amb jitter sintètic verifica que els rivals no retrocedeixin ni facin salts per corregir aquest rellotge.
+- La càmera segueix la posició interpolada amb anticipació filtrada segons l'angle del kart, sense dependre del canvi de segment ni arrodonir coordenades. Es desen paisatge i base del minimapa; el HUD només modifica textos que han canviat.
+
+### Proves executades
+
+- `npm.cmd test`: **53 proves superades**, incloent les deu de `tests/smooth.cjs`: distància i màxima conservades, dibuix interpolat a 30/60/120, acumulador limitat, pausa, resposta dels controls, fregament sense gas, angles circulars, empats estables, contacte prolongat, impacte ràpid, snapshots i jitter. També passen les curses de bots als cinc circuits, arribada, monedes i els vuit casos de servidor.
+- `npm.cmd run test:browser:smooth`: **sis escenaris en Chrome**, solitari i sala de dos clients a 30, 60 i 120 FPS. Rectes, revolts, esquiva d'obstacles i una volta completa amb canvis de posició en tots dos sentits. Es verifica que no es reconstrueixi el circuit durant la cursa i que la càmera conservi coordenades decimals i desplaçament acotat.
+- En els sis escenaris, **zero fotogrames repetits** durant moviment lliure per al kart local i, en xarxa, també per al rival. El solitari arriba a 274,05 segons el bonus; els clients multijugador conserven 261 i no tenen estat d'ajuda.
+- Contacte amb un sòlid durant més de tres segons mantenint el gas, sense desplaçament a salts ni recuperació del jugador. Després de la correcció, el desplaçament residual mesurat és de **0 a 0,00027 unitats**, enfront d'aproximadament dues unitats en el contacte que va revelar el buit inicial. La pausa de focus del solitari no acumula temps ni manté tecles premudes.
+- Resums a `.tmp/smooth-browser.json`, diagnòstics de xarxa i contacte a `.tmp/smooth-online-*.json` i `.tmp/smooth-contact-*.json`, captures a `.tmp/smooth-solo-*.png` i `.tmp/smooth-online-*.png`. Les cadències es controlen dins de RAF i segueixen el rellotge real; no equivalen a refrescar físicament una pantalla de 120 Hz.
+- Comprovació addicional de focus en xarxa a les tres cadències: el servidor continua avançant mentre la finestra perd el focus, es deixen d'enviar ordres del conductor de prova i es reprèn amb el buffer visual resincronitzat. L'error visual després de reprendre queda entre aproximadament 6 i 15 unitats, sense recuperar de cop tot el temps absent. Resultats a `.tmp/smooth-browser-focused.json`.
+- `npm.cmd run test:browser:full`: dues curses completes amb teclat automatitzat, jugador segon en **36,71 s** i quart amb retard en **53,59 s**. Tres voltes, arribada única, bonus congelat, immobilitat després de meta, reinici, recàrrega i saldo correctes. Dos contextos independents completen també una cursa multijugador a temps real, amb premi només al guanyador, missatges repetits i moviment reduït correctes.
+- `npm.cmd run test:browser`: menú i seleccions, cinc ambients, sortida, controls, Canvas 2D, posicions reals del minimapa, sala de quatre, cinquena persona rebutjada i abandonament sense premi. Sense errors de consola o recursos. Comprovació de sintaxi dels scripts modificats i `git diff --check` correctes.
+- Servidor local del port 3000 reiniciat amb la versió final, després de verificar-ne el procés i l'absència de partides connectades. El mòdul nou d'interpolació es carrega amb HTTP 200; no hi ha errors al log del servidor. Cal recarregar la pestanya del joc.
+
+### Pendents i límits de la comprovació
+
+Les proves de conducció són automatitzades, no una valoració manual de sensació o latència dels controls. Queden pendents una pantalla física de 120 Hz, equips diferents, Wi-Fi real amb latència i pèrdua de paquets, i navegadors diferents de Chrome. El jitter s'ha provat amb dades sintètiques i irregularitats locals, sense afirmar una validació d'una xarxa física. Es manté el joc en 2D i la interfície en català.

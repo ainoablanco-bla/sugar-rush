@@ -8,7 +8,7 @@ const catalog=require("./js/catalog.js");
 const tracks=require("./js/track.js");
 const physics=require("./js/physics.js");
 const rules=require("./js/race.js");
-const publicFiles=["index.html","css/styles.css",...["catalog","track","race","physics","wallet","renderer2d","network","lobby","game"].map((name)=>`js/${name}.js`)];
+const publicFiles=["index.html","css/styles.css",...["catalog","track","race","physics","presentation","wallet","renderer2d","network","lobby","game"].map((name)=>`js/${name}.js`)];
 const mime={".html":"text/html",".css":"text/css",".js":"text/javascript"};
 function createGameServer({countdownMs=3000,tickMs=25,heartbeatMs=10000,timeScale=1,raceLimitSeconds=240}={}) {
   const rooms=new Map(),matches=new Map();

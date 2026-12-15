@@ -67,7 +67,7 @@ test("els bots completen tres voltes amb física real en variants dels cinc ambi
   }
 });
 test("la recuperació torna a un punt segur sense guanyar progrés",()=>{
-  const t=T.createTrack(),r=P.createRunner(t);r.safe={...t.grid[0]};r.pose={...r.pose,x:-100,y:-100,speed:0};r.stuck=2.49;
+  const t=T.createTrack(),r=P.createRunner(t,{bot:true});r.safe={...t.grid[0]};r.pose={...r.pose,x:-100,y:-100,speed:0};r.stuck=2.49;
   P.move(t,r,{throttle:1,steer:0},.025,10);
   assert.equal(r.recoveries,1);assert.equal(r.race.laps,0);assert.equal(r.race.nextPass,0);assert.equal(r.pose.x,r.safe.x);
 });

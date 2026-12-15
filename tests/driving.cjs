@@ -5,9 +5,11 @@ function keyboardDriver({delay=0,lane=-36,speed=null}={}) {
   return `(()=>{
     const initial=TinyRacersApp.getState(),track=TinyRacersTrack.createTrack(initial.trackChoice.environment,initial.trackChoice.seed);
     let duty=0,held=new Set(),previous=track.nearest(initial.runners[0].pose).along,wraps=0,wasFinished=false;
+    window.__stopDriver=false;
     window.__drivingReport={transitions:[],arrivalCount:0,arrival:null,wraps:0,rankChanges:[],bonusBoundsValid:true};
     function release(){for(const code of held)window.dispatchEvent(new KeyboardEvent("keyup",{code,bubbles:true}));held.clear();}
     function drive(){
+      if(window.__stopDriver){release();return;}
       const state=TinyRacersApp.getState(),me=state.runners.find(r=>r.id===state.localId),report=window.__drivingReport;
       if(!me)return;
       if(state.phase==="racing"&&!me.race.finished){

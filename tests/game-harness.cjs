@@ -19,7 +19,7 @@ async function startBrowser(){
   let counter=0;const pending=new Map(),listeners=new Map();
   socket.on("message",(data)=>{const m=JSON.parse(data);if(m.id){const p=pending.get(m.id);if(!p)return;pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}else for(const fn of listeners.get(m.sessionId)||[])fn(m);});
   const send=(method,params={},sessionId)=>new Promise((resolve,reject)=>{const id=++counter;const timer=setTimeout(()=>{pending.delete(id);reject(new Error("CDP sense resposta: "+method+" · "+stderr.slice(-500)));},20000);pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params,sessionId}));});
-  async function page(url,{isolated=false}={}){
+  async function page(url,{isolated=false,initScript=null}={}){
     const context=isolated?await send("Target.createBrowserContext"):null;
     const {targetId}=await send("Target.createTarget",{url:"about:blank",newWindow:true,...(context?{browserContextId:context.browserContextId}:{})}),{sessionId}=await send("Target.attachToTarget",{targetId,flatten:true});
     const errors=[],failedRequests=[];
@@ -27,6 +27,7 @@ async function startBrowser(){
     const call=(method,params)=>send(method,params,sessionId);
     await call("Runtime.enable");await call("Page.enable");await call("Network.enable");await call("Emulation.setDeviceMetricsOverride",{width:1280,height:1000,deviceScaleFactor:1,mobile:false});
     await call("Emulation.setFocusEmulationEnabled",{enabled:true});
+    if(initScript)await call("Page.addScriptToEvaluateOnNewDocument",{source:initScript});
     async function evaluate(expression){const result=await call("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description||result.exceptionDetails.text);return result.result.value;}
     await call("Page.navigate",{url});
     const p={targetId,call,evaluate,errors,failedRequests,

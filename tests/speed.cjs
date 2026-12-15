@@ -37,14 +37,16 @@ test("màxima +50 %, acceleració en 2–3 segons i límits només a la superfí
   for(const env of C.environments){
     const track=T.createTrack(env.id,73),runner=P.createRunner(track);
     runner.input={throttle:1,steer:0};const simulation=P.createSimulation(track,[runner]);
-    simulation.advance(1);close(runner.pose.speed,120);assert(!runner.blocked);
+    for(let i=0;i<40;i++)simulation.advance(.025);close(runner.pose.speed,120);assert(!runner.blocked);
     assert(P.settings.maxSpeed/P.settings.acceleration>=2&&P.settings.maxSpeed/P.settings.acceleration<=3);
     runner.pose={...track.pointAt(0),speed:261};
     const from={...runner.pose};P.move(track,runner,{throttle:1,steer:0},.025,2);
     close(runner.pose.speed,261);close(Math.hypot(runner.pose.x-from.x,runner.pose.y-from.y),6.525);
     for(let i=0;i<24;i++)P.move(track,runner,{throttle:-1,steer:0},.025,2+i*.025);
     P.move(track,runner,{throttle:-1,steer:0},9/420,2.7);
-    close(runner.pose.speed,0);assert(!runner.blocked);
+    // Pedal reversal is filtered; the stop still fits within 0.7 seconds.
+    for(let i=0;i<3&&runner.pose.speed>0;i++)P.move(track,runner,{throttle:-1,steer:0},.025,2.7+i*.025);
+    assert(runner.pose.speed<=0&&runner.pose.speed>-10);assert(!runner.blocked);
     const chocolate=track.obstacles.find(o=>o.type==="xocolata");
     runner.pose={...track.pointAt(chocolate.distance,chocolate.offset),speed:261};
     P.move(track,runner,{throttle:1,steer:0},.025,3);
@@ -72,7 +74,8 @@ test("màxima +50 %, acceleració en 2–3 segons i límits només a la superfí
     runner.pose={...track.pointAt(0),speed:85};P.move(track,runner,{throttle:1,steer:0},.025,4.3);assert(runner.pose.speed>85);
     runner.pose={...track.pointAt(0,track.roadHalfWidth+32-P.settings.radius-.01),angle:track.finish.angle+Math.PI/2,speed:261};
     const edge={...runner.pose};P.move(track,runner,{throttle:1,steer:0},.025,5);
-    assert(runner.blocked);assert.equal(runner.pose.speed,0);assert.equal(runner.pose.x,edge.x);assert.equal(runner.pose.y,edge.y);
+    assert(runner.blocked);assert.equal(runner.pose.speed,0);assert(Math.hypot(runner.pose.x-edge.x,runner.pose.y-edge.y)<.02);
+    assert(track.canDriveKart(runner.pose.x,runner.pose.y));
   }
 });
 
@@ -90,7 +93,8 @@ test("a màxima velocitat la col·lisió escombra tot el moviment entre fotogram
       const runner=P.createRunner(track);runner.pose={...from,angle,speed:261};
       P.move(track,runner,{throttle:1,steer:0},.025,1);
       assert(runner.blocked,env.id+": "+obstacle.type);assert.equal(runner.pose.speed,0);
-      assert.equal(runner.pose.x,from.x);assert.equal(runner.pose.y,from.y);
+      assert(Math.hypot(runner.pose.x-from.x,runner.pose.y-from.y)<261*.025);
+      assert(Math.hypot(runner.pose.x-obstacle.x,runner.pose.y-obstacle.y)>=obstacle.radius+P.settings.radius);
     }
   }
 });

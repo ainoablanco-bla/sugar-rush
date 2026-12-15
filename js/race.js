@@ -58,6 +58,9 @@
     const arrivals = runners.filter((r) => r.race.finished && r.race.finishPosition === null)
       .sort((a, b) => a.race.finishTime - b.race.finishTime || a.number - b.number);
     for (const runner of arrivals) runner.race.finishPosition = ++count;
+    // Keep the previous order when validated progress is tied. Kart number is
+    // only the initial grid order, never a repeated artificial overtake.
+    standings(runners).forEach((runner,index)=>{runner.race.rank=index+1;});
   }
   function standings(runners) {
     return [...runners].sort((a, b) => {
@@ -66,7 +69,7 @@
         if (a.race.finishPosition != null && b.race.finishPosition != null) return a.race.finishPosition - b.race.finishPosition;
         return a.race.finishTime - b.race.finishTime || a.number - b.number;
       }
-      return b.race.laps - a.race.laps || b.race.nextPass - a.race.nextPass || a.number - b.number;
+      return b.race.laps - a.race.laps || b.race.nextPass - a.race.nextPass || (a.race.rank??a.number) - (b.race.rank??b.number);
     });
   }
   const api = { create, registerFinishes, standings, totalLaps: 3 };

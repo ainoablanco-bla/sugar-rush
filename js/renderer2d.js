@@ -142,14 +142,15 @@ window.TinyRacersRenderer2D = (() => {
   function create(canvas) {
     const ctx=canvas.getContext("2d");
     if(!ctx)throw new Error("Aquest navegador no pot dibuixar amb Canvas 2D.");
-    let cachedTrack=null,landscape=null,camera=null;
+    let cachedTrack=null,landscape=null,camera=null,lookAhead={x:0,y:0};
     function render(track,runners,localId,dt=.016) {
       const me=runners.find((r)=>r.id===localId)||runners[0];if(!me)return;
       if(cachedTrack!==track){landscape=background(track);cachedTrack=track;camera=null;}
-      const p=me.pose,next=track.pointAt(track.nearest(p).along+100);
-      const target={x:p.x+Math.cos(p.angle)*48+(next.x-p.x)*.3,y:p.y+Math.sin(p.angle)*48+(next.y-p.y)*.3};
+      const p=me.pose,look=1-Math.exp(-dt*8),distance=35+Math.min(35,Math.abs(p.speed)*.12);
+      lookAhead.x+=(Math.cos(p.angle)*distance-lookAhead.x)*look;lookAhead.y+=(Math.sin(p.angle)*distance-lookAhead.y)*look;
+      const target={x:p.x+lookAhead.x,y:p.y+lookAhead.y};
       const amount=1-Math.exp(-dt*7);
-      if(!camera||Math.hypot(p.x-camera.x,p.y-camera.y)>250)camera={...target};
+      if(!camera)camera={...target};
       else {camera.x+=(target.x-camera.x)*amount;camera.y+=(target.y-camera.y)*amount;}
       const zoom=Math.min(canvas.width/570,canvas.height/360);
       ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=C.getEnvironment(track.environment).ground;ctx.fillRect(0,0,canvas.width,canvas.height);
@@ -166,20 +167,27 @@ window.TinyRacersRenderer2D = (() => {
       circle(ctx,0,0,29,"#fff0d6","#d9b795");
       kart(ctx,{pose:{x:0,y:0,angle:-.35+Math.sin(time)*.1},characterId,carId});ctx.restore();
     }
-    return {render,preview};
+    return {render,preview,reset(){camera=null;lookAhead={x:0,y:0};}};
   }
 
+  const mapCache=new WeakMap();
   function map(canvas,track,runners=[],localId=null){
     const ctx=canvas.getContext("2d");if(!ctx)return;
     const scale=Math.min((canvas.width-30)/track.width,(canvas.height-32)/track.height);
     const ox=(canvas.width-track.width*scale)/2,oy=(canvas.height-track.height*scale)/2;
-    ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#302e43";ctx.fillRect(0,0,canvas.width,canvas.height);
-    ctx.save();ctx.translate(ox,oy);ctx.scale(scale,scale);ctx.lineJoin="round";ctx.lineCap="round";
-    const route=()=>{ctx.beginPath();track.points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();};
-    route();ctx.strokeStyle="#fff0d6";ctx.lineWidth=track.roadHalfWidth*2+10;ctx.stroke();route();ctx.strokeStyle=C.getEnvironment(track.environment).road;ctx.lineWidth=track.roadHalfWidth*2;ctx.stroke();
-    ctx.save();ctx.translate(track.finish.x,track.finish.y);ctx.rotate(track.finish.angle);ctx.fillStyle="#fff";ctx.fillRect(-6,-track.roadHalfWidth,12,track.roadHalfWidth*2);ctx.restore();ctx.restore();
+    let cached=mapCache.get(canvas);
+    if(!cached||cached.track!==track||cached.width!==canvas.width||cached.height!==canvas.height){
+      const layer=document.createElement("canvas");layer.width=canvas.width;layer.height=canvas.height;const background=layer.getContext("2d");
+      background.fillStyle="#302e43";background.fillRect(0,0,canvas.width,canvas.height);
+      background.save();background.translate(ox,oy);background.scale(scale,scale);background.lineJoin="round";background.lineCap="round";
+      route(background,track);background.strokeStyle="#fff0d6";background.lineWidth=track.roadHalfWidth*2+10;background.stroke();
+      route(background,track);background.strokeStyle=C.getEnvironment(track.environment).road;background.lineWidth=track.roadHalfWidth*2;background.stroke();
+      background.save();background.translate(track.finish.x,track.finish.y);background.rotate(track.finish.angle);background.fillStyle="#fff";background.fillRect(-6,-track.roadHalfWidth,12,track.roadHalfWidth*2);background.restore();background.restore();
+      background.font="bold 12px system-ui";background.textAlign="center";background.textBaseline="middle";background.fillStyle="#fff3d4";background.fillText("META",ox+track.finish.x*scale,oy+track.finish.y*scale+17);
+      cached={track,width:canvas.width,height:canvas.height,layer};mapCache.set(canvas,cached);
+    }
+    ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(cached.layer,0,0);
     ctx.font="bold 12px system-ui";ctx.textAlign="center";ctx.textBaseline="middle";
-    ctx.fillStyle="#fff3d4";ctx.fillText("META",ox+track.finish.x*scale,oy+track.finish.y*scale+17);
     const markers=runners.map((r)=>({runner:r,x:ox+r.pose.x*scale,y:oy+r.pose.y*scale}));
     for(const marker of markers){
       const {runner:r,x:actualX,y:actualY}=marker;

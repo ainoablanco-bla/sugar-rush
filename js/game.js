@@ -6,6 +6,8 @@
   let selectedTrack=null,track=null,runners=[],displayRunners=[],localId="J1",phase="menu",elapsed=0,countdown=3,firstFinishAt=null,matchId=null,room=null;
   let previousTime=null,focused=true,lastInput=0,preview=null,renderer=null,lastLegend="",previewTime=0;
   let simulation=null;
+  const networkView=window.TinyRacersPresentation.createNetworkView();
+  const setText=(id,value)=>{const element=$(id);if(element.textContent!==value)element.textContent=value;};
   const keys=new Set(),controlKeys=new Set(["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowLeft","ArrowDown","ArrowRight"]);
   let localStorageAccess=null;try{localStorageAccess=window.localStorage;}catch{}
   const wallet=window.TinyRacersWallet.create(localStorageAccess,navigator.locks);
@@ -54,7 +56,7 @@
     mode="solo";track=T.createTrack(environment,seed);matchId=newRaceId();renderedResultId=null;elapsed=0;countdown=3;phase="countdown";firstFinishAt=null;localId="J1";lastLegend="";previousTime=null;keys.clear();$("arrival-notice").hidden=true;$("results-body").replaceChildren();
     runners=[P.createRunner(track,{id:localId,number:1,name:"Tu",characterId,carId}),...[2,3,4].map((number)=>P.createRunner(track,{id:`B${number-1}`,number,name:`Pilot automàtic ${number-1}`,bot:true,characterId:C.characters[(C.characters.findIndex((c)=>c.id===characterId)+number-1)%4].id,carId:C.cars[(C.cars.findIndex((c)=>c.id===carId)+number-1)%4].id}))];
     simulation=P.createSimulation(track,runners,{soloPlayerId:localId});
-    displayRunners=runners;show("race");$("game").focus({preventScroll:true});$("race-track").textContent=track.name;tell("");$("race-status").textContent="Tres voltes al mateix circuit. Prepara't per sortir.";
+    displayRunners=simulation.render();renderer?.reset();show("race");$("game").focus({preventScroll:true});$("race-track").textContent=track.name;tell("");$("race-status").textContent="Tres voltes al mateix circuit. Prepara't per sortir.";
   }
   const input=()=>runners.find((r)=>r.id===localId)?.race.finished?{throttle:0,steer:0}:({throttle:Number(keys.has("KeyW")||keys.has("ArrowUp"))-Number(keys.has("KeyS")||keys.has("ArrowDown")),steer:Number(keys.has("KeyD")||keys.has("ArrowRight"))-Number(keys.has("KeyA")||keys.has("ArrowLeft"))});
   function updateArrival(){
@@ -106,15 +108,13 @@
     if(key===lastLegend)return;lastLegend=key;$("map-legend").replaceChildren();
     for(const r of runners){const li=document.createElement("li"),badge=document.createElement("span");badge.className="badge";badge.style.backgroundColor=r.color;badge.textContent=r.number;const label=r.id===localId?"tu":r.bot?`Aut. ${r.number-1}`:r.name;li.append(badge,document.createTextNode(C.getCharacter(r.characterId).name.split(" ")[0]+" · "+label));li.title=`${r.number}. ${r.name} · ${C.getCharacter(r.characterId).name}`;$("map-legend").append(li);}
   }
-  function drawRace(dt){
+  function drawRace(dt,now){
     if(!track||!runners.length)return;
     const me=runners.find((r)=>r.id===localId);if(!me)return;
-    if(mode==="online"){
-      for(const r of displayRunners){const target=runners.find((v)=>v.id===r.id);if(!target)continue;const amount=1-Math.exp(-dt*20);r.pose.x+=(target.pose.x-r.pose.x)*amount;r.pose.y+=(target.pose.y-r.pose.y)*amount;r.pose.angle+=P.angleDiff(target.pose.angle,r.pose.angle)*amount;r.race=target.race;}
-    }
+    displayRunners=mode==="solo"?simulation.render():networkView.render(localId,now,dt);
     renderer?.render(track,displayRunners,localId,dt);V.map($("minimap"),track,displayRunners,localId);legend();updateArrival();
-    $("position-counter").textContent=`${R.standings(runners).findIndex((r)=>r.id===localId)+1} / ${runners.length}`;
-    $("lap-counter").textContent=`${Math.min(3,me.race.laps+1)} / 3`;$("time-counter").textContent=time(me.race.finishTime??elapsed);
+    setText("position-counter",`${R.standings(runners).findIndex((r)=>r.id===localId)+1} / ${runners.length}`);
+    setText("lap-counter",`${Math.min(3,me.race.laps+1)} / 3`);setText("time-counter",time(me.race.finishTime??elapsed));
     let remaining=mode==="solo"?countdown:(room.startAt-N.serverNow())/1000;
     const text=remaining>0?String(Math.min(3,Math.ceil(remaining))):"SOM-HI!";
     if($("countdown").textContent!==text)$("countdown").textContent=text;
@@ -133,16 +133,17 @@
           if(runners.every((r)=>r.race.finished)||elapsed>=240||firstFinishAt&&elapsed-firstFinishAt>35)results(localResult());
         }
       }else if(mode==="online"&&now-lastInput>=40){lastInput=now;N.input(phase==="racing"&&focused&&!document.hidden?input():{throttle:0,steer:0});}
-      drawRace(dt);
+      drawRace(dt,now/1000);
     }
     window.requestAnimationFrame(frame);
   }
   N.on("state",(next)=>{
     const previousRoom=room;room=next;mode="online";localId=N.playerId;
-    if(room.phase==="lobby"){if(screen!=="lobby")tell("");phase="lobby";elapsed=0;countdown=3;runners=[];displayRunners=[];$("arrival-notice").hidden=true;$("results-body").replaceChildren();show("lobby");window.TinyRacersLobby.render(room);return;}
+    if(room.phase==="lobby"){if(screen!=="lobby")tell("");phase="lobby";elapsed=0;countdown=3;runners=[];displayRunners=[];networkView.reset();$("arrival-notice").hidden=true;$("results-body").replaceChildren();show("lobby");window.TinyRacersLobby.render(room);return;}
     if(room.phase==="finished"){runners=room.runners;results(room.result);return;}
     const newMatch=matchId!==room.matchId;matchId=room.matchId;phase=room.phase;elapsed=room.elapsed;runners=room.runners;
-    if(newMatch){track=T.createTrack(room.trackChoice.environment,room.trackChoice.seed);displayRunners=runners.map((r)=>({...r,pose:{...r.pose}}));lastLegend="";keys.clear();previousTime=null;$("arrival-notice").hidden=true;$("results-body").replaceChildren();$("race-track").textContent=track.name;$("race-status").textContent="Prepara't per sortir. Tres voltes al mateix circuit.";show("race");$("game").focus({preventScroll:true});tell("");}
+    if(newMatch){track=T.createTrack(room.trackChoice.environment,room.trackChoice.seed);networkView.reset();renderer?.reset();lastLegend="";keys.clear();previousTime=null;$("arrival-notice").hidden=true;$("results-body").replaceChildren();$("race-track").textContent=track.name;$("race-status").textContent="Prepara't per sortir. Tres voltes al mateix circuit.";show("race");$("game").focus({preventScroll:true});tell("");}
+    networkView.push(runners,elapsed,performance.now()/1000);
     // Keep disconnected runners on the map and in the final standings.
     if(previousRoom?.phase==="countdown"&&phase==="racing"){keys.clear();$("race-status").textContent="Som-hi! El servidor valida les tres voltes.";}
     updateArrival();
@@ -161,12 +162,14 @@
   $("leave-room").addEventListener("click",()=>{N.leave();room=null;matchId=null;phase="menu";show("connection");tell("Has sortit de la sala.");});
   $("race-menu").addEventListener("click",home);$("results-menu").addEventListener("click",home);
   $("replay-button").addEventListener("click",()=>{if(mode==="online")N.rematch();else{selectionStep=0;show("selection");updateSelection();}});
-  window.addEventListener("keydown",(event)=>{if(screen==="race"&&document.activeElement===$("game")&&controlKeys.has(event.code)){event.preventDefault();if(phase==="racing"&&!runners.find((r)=>r.id===localId)?.race.finished)keys.add(event.code);}});
-  window.addEventListener("keyup",(event)=>{keys.delete(event.code);if(screen==="race"&&controlKeys.has(event.code))event.preventDefault();});
-  function clearInput(){keys.clear();N.input({throttle:0,steer:0});}
+  function sendInput(){if(mode==="online"){lastInput=performance.now();N.input(input());}}
+  window.addEventListener("keydown",(event)=>{if(focused&&!document.hidden&&screen==="race"&&document.activeElement===$("game")&&controlKeys.has(event.code)){event.preventDefault();if(phase==="racing"&&!runners.find((r)=>r.id===localId)?.race.finished&&!keys.has(event.code)){keys.add(event.code);sendInput();}}});
+  window.addEventListener("keyup",(event)=>{const changed=keys.delete(event.code);if(changed)sendInput();if(screen==="race"&&controlKeys.has(event.code))event.preventDefault();});
+  function clearInput(){keys.clear();previousTime=null;simulation?.resetFrame();const me=runners.find(r=>r.id===localId);if(mode==="solo"&&me)P.resetControls(me);N.input({throttle:0,steer:0});}
   window.addEventListener("blur",()=>{focused=false;clearInput();if(screen==="race"&&mode==="solo")$("race-status").textContent="Cursa en pausa. Torna a la finestra per continuar.";});
-  window.addEventListener("focus",()=>{focused=true;if(screen==="race")$("race-status").textContent="Continua la cursa. Fes clic a la pista per conduir.";});
-  document.addEventListener("visibilitychange",()=>{if(document.hidden)clearInput();});
+  function resume(){previousTime=null;simulation?.resetFrame();renderer?.reset();if(mode==="online"&&runners.length){networkView.reset();networkView.push(runners,elapsed,performance.now()/1000);}}
+  window.addEventListener("focus",()=>{focused=true;resume();if(screen==="race")$("race-status").textContent="Continua la cursa. Fes clic a la pista per conduir.";});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)clearInput();else resume();});
   // Read-only snapshot for diagnostics; racing always goes through real controls.
   window.TinyRacersApp={getState:()=>JSON.parse(JSON.stringify({screen,mode,phase,elapsed,characterId,carId,environment,seed,trackChoice:track?{environment:track.environment,seed:track.seed}:null,runners:runners.map(P.serialize),localId}))};
   window.requestAnimationFrame(frame);

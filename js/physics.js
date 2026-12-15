@@ -28,8 +28,10 @@
   }
   function createRunner(track,{id="J1",number=1,name="Pilot",characterId="nora",carId="galeta",bot=false}={}) {
     const pose={...track.grid[number-1],speed:0};
-    return {id,number,name,characterId,carId,bot,color:catalog.colors[number-1],pose,race:rules.create(track),input:{throttle:0,steer:0},safe:{...pose},stuck:0,recoveries:0,blocked:false,connected:true};
+    const race=rules.create(track);race.rank=number;
+    return {id,number,name,characterId,carId,bot,color:catalog.colors[number-1],pose,race,input:{throttle:0,steer:0},controls:null,safe:{...pose},stuck:0,recoveries:0,blocked:false,connected:true};
   }
+  function resetControls(runner){runner.input={throttle:0,steer:0};runner.controls={throttle:0,steer:0};}
   function move(track,runner,input,dt,elapsed) {
     if(runner.race.finished||!runner.connected) return;
     dt=clamp(dt,0,settings.fixedStep);
@@ -37,8 +39,16 @@
     // Split the actual movement, keeping the guard and swept collisions intact.
     const parts=Math.ceil(Math.max(Math.abs(runner.pose.speed),maxSpeed(runner))*dt/7);
     if(parts>1){for(let i=1;i<=parts;i++){move(track,runner,input,dt/parts,elapsed-dt+dt*i/parts);if(runner.blocked||runner.race.finished)break;}return;}
-    const p=runner.pose,throttle=clamp(Number(input.throttle)||0,-1,1),steer=clamp(Number(input.steer)||0,-1,1);
-    if(throttle>0) p.speed+=settings.acceleration*throttle*dt;
+    const p=runner.pose,targetThrottle=clamp(Number(input.throttle)||0,-1,1),targetSteer=clamp(Number(input.steer)||0,-1,1);
+    if(!runner.controls)runner.controls={throttle:targetThrottle,steer:targetSteer};
+    const controls=runner.controls;
+    controls.throttle+=(targetThrottle-controls.throttle)*(-Math.expm1(-dt/.018));
+    controls.steer+=(targetSteer-controls.steer)*(-Math.expm1(-dt/.035));
+    if(Math.abs(targetThrottle-controls.throttle)<1e-4)controls.throttle=targetThrottle;
+    if(Math.abs(targetSteer-controls.steer)<1e-4)controls.steer=targetSteer;
+    const throttle=controls.throttle,steer=controls.steer;
+    if(targetThrottle===0)p.speed=Math.sign(p.speed)*Math.max(0,Math.abs(p.speed)-settings.coasting*(1-Math.abs(throttle))*dt);
+    else if(throttle>0) p.speed+=settings.acceleration*throttle*dt;
     else if(throttle<0) p.speed-=(p.speed>0?settings.braking:settings.acceleration)*-throttle*dt;
     else p.speed=Math.sign(p.speed)*Math.max(0,Math.abs(p.speed)-settings.coasting*dt);
     const chocolate=track.chocolateBetween(p,p);
@@ -54,13 +64,24 @@
     }
     const collision=track.solidBetween(from,to,settings.radius);
     runner.blocked=Boolean(collision)||!track.canDriveKart(to.x,to.y,settings.radius);
-    if(runner.blocked) p.speed=0;
+    if(runner.blocked){
+      // Advance to the first safe contact instead of rejecting an entire fast
+      // step and then creeping into the unused gap on later throttle attempts.
+      let low=0,high=1;const dx=to.x-from.x,dy=to.y-from.y;
+      for(let i=0;i<12;i++){
+        const t=(low+high)/2,point={x:from.x+dx*t,y:from.y+dy*t};
+        if(track.solidBetween(from,point,settings.radius)||!track.canDriveKart(point.x,point.y,settings.radius))high=t;else low=t;
+      }
+      const fraction=Math.max(0,low-.001/(Math.hypot(dx,dy)||1));
+      p.x=from.x+dx*fraction;p.y=from.y+dy*fraction;p.speed=0;
+      runner.race.update(from,p,elapsed-dt+dt*fraction,dt*fraction);
+    }
     else {p.x=to.x;p.y=to.y;runner.race.update(from,p,elapsed,dt);if(!track.canPlaceKart(p.x,p.y,settings.radius))p.speed=Math.min(p.speed,settings.offRoadSpeed);}
     if(runner.race.finished){p.speed=0;runner.input={throttle:0,steer:0};return;}
     if(Math.hypot(p.x-from.x,p.y-from.y)<.05&&throttle>0)runner.stuck+=dt;else runner.stuck=0;
     if(!runner.blocked&&track.canPlaceKart(p.x,p.y,settings.radius)&&Math.abs(p.speed)>12&&!track.solidBetween(p,p,settings.radius+4))runner.safe={...p};
     // Recovery never changes validated laps or checkpoint progress.
-    if(runner.stuck>2.5) {Object.assign(p,runner.safe,{speed:0});runner.stuck=0;runner.recoveries++;}
+    if(runner.bot&&runner.stuck>2.5) {Object.assign(p,runner.safe,{speed:0});runner.stuck=0;runner.recoveries++;}
   }
   function botInput(track,runner,dt=settings.fixedStep) {
     const p=runner.pose,near=track.nearest(p),look=clamp(Math.abs(p.speed)*.3+22,36,100);
@@ -104,22 +125,33 @@
     if(soloPlayerId===null)for(const runner of runners)delete runner.speedAssist;
     const assistance=soloPlayerId===null?null:createSoloAssistance(runners,soloPlayerId);
     let remaining=0,ticks=0;
+    const previous=runners.map(r=>({...r.pose})),display=runners.map(r=>({...r,pose:{...r.pose}}));
     return {advance(dt){
       // Retain fractional time: rendering and server scheduling use identical steps.
       if(!Number.isFinite(dt)||dt<0)return ticks*settings.fixedStep;
-      remaining+=dt;
+      remaining=Math.min(.125,remaining+Math.min(dt,.1));
       while(remaining+1e-10>=settings.fixedStep){
+        for(let i=0;i<runners.length;i++)Object.assign(previous[i],runners[i].pose);
         assistance?.update(settings.fixedStep);
         ticks++;step(track,runners,settings.fixedStep,ticks*settings.fixedStep);
         remaining=Math.max(0,remaining-settings.fixedStep);
       }
       return ticks*settings.fixedStep;
-    }};
+    },render(){
+      const alpha=clamp(remaining/settings.fixedStep,0,1);
+      for(let i=0;i<runners.length;i++){
+        const runner=runners[i],a=previous[i],b=runner.pose,p=display[i].pose;
+        Object.assign(display[i],runner,{pose:p});
+        const t=runner.race.finished||Math.hypot(b.x-a.x,b.y-a.y)>12?1:alpha;
+        p.x=a.x+(b.x-a.x)*t;p.y=a.y+(b.y-a.y)*t;p.angle=a.angle+angleDiff(b.angle,a.angle)*t;p.speed=a.speed+(b.speed-a.speed)*t;
+      }
+      return display;
+    },resetFrame(){remaining=0;for(let i=0;i<runners.length;i++)Object.assign(previous[i],runners[i].pose);}};
   }
   function serialize(runner) {
-    return {id:runner.id,number:runner.number,name:runner.name,characterId:runner.characterId,carId:runner.carId,color:runner.color,bot:runner.bot,connected:runner.connected,pose:{...runner.pose},...(runner.speedAssist?{speedAssist:{...runner.speedAssist}}:{}),race:{laps:runner.race.laps,nextPass:runner.race.nextPass,finished:runner.race.finished,finishTime:runner.race.finishTime,finishPosition:runner.race.finishPosition}};
+    return {id:runner.id,number:runner.number,name:runner.name,characterId:runner.characterId,carId:runner.carId,color:runner.color,bot:runner.bot,connected:runner.connected,pose:{...runner.pose},...(runner.speedAssist?{speedAssist:{...runner.speedAssist}}:{}),race:{laps:runner.race.laps,nextPass:runner.race.nextPass,rank:runner.race.rank,finished:runner.race.finished,finishTime:runner.race.finishTime,finishPosition:runner.race.finishPosition}};
   }
-  const api={settings,createRunner,move,botInput,step,createSimulation,createSoloAssistance,serialize,angleDiff};
+  const api={settings,createRunner,move,botInput,step,createSimulation,createSoloAssistance,resetControls,serialize,angleDiff};
   if(node)module.exports=api;
   root.TinyRacersPhysics=api;
 })(typeof window!=="undefined"?window:globalThis);

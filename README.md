@@ -69,6 +69,16 @@ El dibuix de cursa i les previsualitzacions són Canvas 2D. La càmera segueix s
 
 Fes clic a la pista per recuperar el focus. En solitari, perdre el focus pausa la simulació; en grup el servidor continua i el teu kart deixa de rebre acceleració. Les tecles es netegen quan canvies de finestra, pestanya o pantalla.
 
+## Moviment fluid
+
+La física conserva el pas fix de 25 ms i les velocitats actuals. El dibuix amb `requestAnimationFrame` interpola les posicions entre dos estats i els angles pel camí curt, també en passar de 359° a 0°. Els pedals tenen un filtre de 18 ms i la direcció de 35 ms; deixar el gas continua aplicant fregament. Perdre el focus neteja les ordres i el temps sobrant, i tornar a la pestanya no intenta recuperar tot el temps absent.
+
+La càmera utilitza coordenades decimals i una anticipació filtrada segons la direcció del kart. Paisatge i base del minimapa es desen per circuit; el HUD només modifica els textos que canvien. Un empat de progrés validat conserva l'ordre anterior, evitant canvis artificials del bonus per número de kart.
+
+En multijugador, els rivals es dibuixen entre snapshots amb un marge de 75 ms. El kart local utilitza un marge menor de 25 ms, una correcció visual breu i, com a màxim, 25 ms d'extrapolació visual. Un rellotge de reproducció gradual absorbeix irregularitats d'arribada dels paquets. Les ordres de teclat s'envien immediatament i el servidor continua calculant el moviment i validant controls i meta.
+
+Les col·lisions aturen el kart al primer contacte segur, sense deixar un buit que després es recorri a petits salts. Mantenir l'accelerador contra un obstacle no teletransporta el jugador; es pot girar i retrocedir. La recuperació automàtica al darrer punt segur queda reservada als bots bloquejats.
+
 La pantalla mostra **Posició**, **Volta** i **Temps**. El minimapa fix és a baix a la dreta, representa el circuit real, marca la meta i dibuixa els quatre corredors amb número i color estable. El jugador local té vora blanca i fletxa. La llegenda inclou el personatge i el pilot; els noms complets es poden consultar sobre cada entrada. El mapa s'oculta fora de la cursa.
 
 No hi ha controls tàctils. Els menús tenen botons natius, selectors etiquetats, focus visible i avisos de text. Els pilots s'identifiquen per número, nom i personatge, a més del color.
@@ -117,7 +127,7 @@ Solitari i servidor executen la mateixa simulació amb passos fixos de **25 ms**
 
 **Mesura de la mateixa recta de 300 unitats**, a Galetes variant 1, accelerador premut i sense gir: en Chrome, des de repòs, **2,468 s abans → 2,224 s ara**. La mesura física de la mateixa recta amb sortida a velocitat màxima passa de **1,724 s → 1,149 s**. El primer cas inclou l'acceleració; el segon reflecteix l'augment del 50 % de distància recorreguda per segon. Una sala de dos navegadors amb servidor a temps real confirma **261 unitats/s per a tots dos**.
 
-Els tres pilots automàtics fan servir el mateix accelerador, fre, gir, límits de carretera, xocolata, col·lisions i validador de voltes que el jugador. Anticipen els revolts amb punts del traçat, regulen la velocitat i trien un desplaçament lateral per esquivar els obstacles. No s'actualitzen directament a una posició avançada del circuit. La recuperació per bloqueig retorna al darrer punt segur ja assolit i no modifica voltes ni punts de pas.
+Els tres pilots automàtics fan servir el mateix accelerador, fre, gir, límits de carretera, xocolata, col·lisions i validador de voltes que el jugador. Anticipen els revolts amb punts del traçat, regulen la velocitat i trien un desplaçament lateral per esquivar els obstacles. No s'actualitzen directament a una posició avançada del circuit. La recuperació dels bots bloquejats retorna al darrer punt segur ja assolit i no modifica voltes ni punts de pas.
 
 Els karts no xoquen entre ells; sí que comparteixen les col·lisions amb el circuit i els obstacles.
 
@@ -154,12 +164,15 @@ L'identificador de partida és únic entre sales. Les dades es guarden en memòr
 npm.cmd test
 npm.cmd run test:browser
 npm.cmd run test:browser:speed
+npm.cmd run test:browser:smooth
 npm.cmd run test:browser:full
 ```
 
-`npm.cmd test` executa **43 proves**: deu de lògica i carretera, sis de velocitat i passos fixos, deu d'ajuda en solitari, tres d'arribada, sis de monedes i vuit de servidor. Inclou l'amplada física, col·lisions i un avançament, 150 variants sense solapaments, seleccions, arribada i reinici. Quatre bots completen tres voltes en quinze variants dels cinc ambients, sense col·lisions, sortides de pista ni recuperacions, i tots arriben a la mateixa màxima base que el jugador. Es comproven controls, meta, obstacles, frenada i superfície a velocitat base i amb bonus, canvis de posició en tots dos sentits, transició d'un segon, 20.000 actualitzacions sense acumulació, reinici i congelació en arribar. Curses amb ajuda completen els cinc circuits sense bloquejos. Els resultats són idèntics a 20, 30, 60, 120 i 144 FPS. Es verifiquen premi únic, derrota, abandonament, recàrrega, missatges repetits, falta de confirmació, pestanyes concurrents i error d'emmagatzematge. Sales amb **dos o quatre clients als cinc circuits** completen curses, comparen resultats i confirmen el premi només al guanyador. Els sockets són reals; aquestes proves de curses llargues acceleren el temps del servidor de prova.
+`npm.cmd test` executa **53 proves**: deu de lògica i carretera, sis de velocitat i passos fixos, deu d'ajuda en solitari, deu de fluïdesa, tres d'arribada, sis de monedes i vuit de servidor. Inclou l'amplada física, col·lisions i un avançament, 150 variants sense solapaments, seleccions, arribada i reinici. Quatre bots completen tres voltes en quinze variants dels cinc ambients, sense col·lisions, sortides de pista ni recuperacions, i tots arriben a la mateixa màxima base que el jugador. Es comproven controls, meta, obstacles, frenada i superfície a velocitat base i amb bonus, canvis de posició en tots dos sentits, transició d'un segon, 20.000 actualitzacions sense acumulació, reinici i congelació en arribar. Curses amb ajuda completen els cinc circuits sense bloquejos. Els resultats són idèntics a 20, 30, 60, 120 i 144 FPS. Les proves de fluïdesa inclouen interpolació, angle circular, filtres, fregament en deixar el gas, pausa, empats, contacte segur i paquets irregulars. Es verifiquen premi únic, derrota, abandonament, recàrrega, missatges repetits, falta de confirmació, pestanyes concurrents i error d'emmagatzematge. Sales amb **dos o quatre clients als cinc circuits** completen curses, comparen resultats i confirmen el premi només al guanyador. Els sockets són reals; aquestes proves de curses llargues acceleren el temps del servidor de prova.
 
 `npm.cmd run test:browser:speed` mesura la recta amb teclat en Chrome i comprova la màxima de dos clients humans en una sala. Tant el navegador com el servidor avancen en **temps real**, sense accelerar el rellotge. Desa la mesura a `.tmp/straight-after-browser.json`. Amb `node tests/speed-browser.cjs --baseline`, es pot desar una mesura prèvia abans de canviar la física.
+
+`npm.cmd run test:browser:smooth` compara rectes, revolts, esquiva i contacte sostingut, canvis de posició, pausa i sales de dos clients a cadències de 30, 60 i 120 FPS. Chrome executa cadències de RAF controlades i lligades al temps real: **no és una prova d'una pantalla física de 120 Hz**. El resum és a `.tmp/smooth-browser.json`. La mesura inicial de la recta repetia posició en el 32,9 % dels fotogrames a 60 FPS i el 66,3 % a 120; amb interpolació, la mateixa mesura baixa a zero a les tres cadències. Es mantenen pendents la valoració manual de sensació i una xarxa física amb latència real.
 
 Les proves de navegador utilitzen Chrome o Edge reals en mode sense finestra amb un perfil separat sota `.tmp/`. Necessiten un navegador ja instal·lat; si no es troba al camí habitual, configura `BROWSER_PATH`. No descarreguen navegadors ni afegeixen dependències.
 
@@ -175,6 +188,7 @@ La prova curta recorre les cinc seleccions, variants, miniatures, sortida, condu
 | `js/track.js` | Generació, geometria compartida, obstacles i validació |
 | `js/race.js` | Punts de pas, tres voltes i classificació |
 | `js/physics.js` | Moviment compartit, col·lisions i conducció dels pilots automàtics |
+| `js/presentation.js` | Snapshots de xarxa, angles i correccions visuals sense modificar la validació |
 | `js/wallet.js` | Saldo local i registre de premis de victòria sense duplicats |
 | `js/renderer2d.js` | Vista des de dalt, càmera amb anticipació, vehicles, paisatge i minimapa real |
 | `js/network.js` | Connexió asíncrona, ordres i avisos en català |
